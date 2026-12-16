@@ -160,7 +160,8 @@ def test_a_value_the_property_rejects_is_not_written():
     schema = _pet(
         {"propertyName": "petType"}, {"type": "string", "pattern": "^[a-z]+$"}
     )
-    outputs = _generate_many(schema)
+    with pytest.warns(UserWarning, match="does not match the property's"):
+        outputs = _generate_many(schema)
     assert not {"Dog", "Cat"} & {out["petType"] for out in outputs}
 
 

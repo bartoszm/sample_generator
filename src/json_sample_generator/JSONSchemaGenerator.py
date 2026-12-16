@@ -679,10 +679,11 @@ class JSONSchemaGenerator:
         ``None``, leaving the property as generated, when the branch pins
         it itself (``const``, ``enum`` or ``default``, or every branch of
         its own ``oneOf``/``anyOf`` does, or that level has a discriminator
-        for it: the inner level names the concrete type), when the value
-        would not validate against the property's schema, when naming is
-        off for a ``uniqueItems`` redraw, or when the scenario or
-        ``default_data`` sets the property.
+        for it: the inner level names the concrete type), when naming is
+        off for a ``uniqueItems`` redraw, and in the cases of
+        :meth:`_name_accepted` (the value would not validate against the
+        property's schema, which warns, or the scenario or
+        ``default_data`` sets the property).
         """
         if not ctx.discriminator_naming:
             return None
@@ -695,9 +696,6 @@ class JSONSchemaGenerator:
         if not isinstance(own, dict):
             return None
         prop, value = named
-        props = flat.get("properties")
-        if not isinstance(props, dict) or prop not in props:
-            return None
         if self._pins_property(own, prop):
             return None
         # a oneOf/anyOf the parent has next to this one
@@ -706,14 +704,41 @@ class JSONSchemaGenerator:
             flat, prop, own_properties=False, skip=kind
         ):
             return None
-        if not _accepts(props[prop], value):
-            return None
-        path = join_path(ctx.prop_path, prop)
-        if self._scenario_defined(path, scenario):
-            return None
-        if builder.has_value_at_path(path):
+        if not self._name_accepted(ctx, flat, prop, value, scenario, builder):
             return None
         return prop, value
+
+    def _name_accepted(
+        self,
+        ctx: Context,
+        flat: Dict[str, Any],
+        prop: str,
+        value: str,
+        scenario: Scenario,
+        builder: SchemaGeneratorBuilder,
+    ) -> bool:
+        """True when the object *flat* generates the discriminator
+        property *prop* and nothing else sets it (an override, a pattern
+        override, ``default_data``), so the name *value* can be written.
+        A name the property's schema rejects (a ``pattern``, a ``format``
+        such as ``uuid``) is not written, with a warning."""
+        props = flat.get("properties")
+        if not isinstance(props, dict) or prop not in props:
+            return False
+        path = join_path(ctx.prop_path, prop)
+        if self._scenario_defined(path, scenario):
+            return False
+        if builder.has_value_at_path(path):
+            return False
+        if not _accepts(props[prop], value):
+            warnings.warn(
+                f"discriminator value {value!r} for {prop!r} does not "
+                "match the property's schema; left as generated",
+                UserWarning,
+                stacklevel=2,
+            )
+            return False
+        return True
 
     def _pins_property(
         self,

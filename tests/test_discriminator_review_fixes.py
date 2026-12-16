@@ -146,7 +146,9 @@ def test_property_format_is_respected():
         }
     )
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
-    for out in _generate(schema, n=20):
+    with pytest.warns(UserWarning, match="does not match the property's"):
+        outputs = _generate(schema, n=20)
+    for out in outputs:
         assert not list(validator.iter_errors(out)), out
 
 

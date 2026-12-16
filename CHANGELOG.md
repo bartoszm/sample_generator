@@ -87,7 +87,8 @@ The format is based on Keep a Changelog.
   pattern with no `oneOf` (`Dog = allOf: [$ref Pet, ...]` with the
   discriminator on `Pet`, or on the child next to its own `allOf`), names
   the schema being generated: its `discriminator.mapping` key, else its
-  name. It was a random string (issue #26).
+  name, also when the child has a `oneOf`/`anyOf` of inline branches of
+  its own. It was a random string (issue #26).
 - A bare-filename `discriminator.mapping` value (`Dog.yaml`, `.yml`,
   `.json`) refers to the schema named by its stem (issue #26).
 

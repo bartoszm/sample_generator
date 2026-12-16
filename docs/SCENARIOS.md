@@ -217,7 +217,9 @@ is merged) is named after the schema being generated. With
 `Dog` sets `petType` to `Dog`, or to the mapping key that refers to `Dog`;
 a discriminator next to the child's own `allOf`, with a mapping that lists
 the child, works the same way, and `Pet` generated on its own gets `Pet`.
-`Puppy = allOf: [$ref Dog, ...]` is named `Puppy`. The schema is known by
+`Puppy = allOf: [$ref Dog, ...]` is named `Puppy`, and so is a child
+with a `oneOf`/`anyOf` of inline branches of its own (`oneOf:
+[{required: [a]}, {required: [b]}]`). The schema is known by
 its name (`x-schema-name`, or the base URI's fragment for the root) or the
 `$ref` it was reached through, so an inline schema and a root of
 `Schema(data=...)` without a fragment are not named. A name a `oneOf`/

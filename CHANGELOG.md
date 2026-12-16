@@ -15,8 +15,9 @@ The format is based on Keep a Changelog.
   instead of as a break that had no effect (issue #18).
 - A `UserWarning` when the schema of the discriminator property rejects
   the name of a branch (a `pattern`, a `format` such as `uuid`); the
-  value is left as generated, as before, but no longer silently
-  (issue #26).
+  value is left as generated, as before, but no longer silently. The
+  warning names the schema and is raised once per object, only for a
+  property that is generated (issue #26).
 
 ### Fixed
 
@@ -108,6 +109,12 @@ The format is based on Keep a Changelog.
   a parent generated on its own included, gets its schema name for the
   discriminator property where it used to get a random value; a name a
   `oneOf`/`anyOf` above gives wins (issue #26).
+- A discriminated `oneOf`/`anyOf` whose branches are inline and untitled
+  writes the union's own name (`Pet`) where it used to write a random
+  value (issue #26).
+- The title fallback of a `discriminator.mapping` value, for naming and
+  for `str` selectors, reads a bare filename by its stem (`Dog.yaml`
+  matches a branch titled `Dog`).
 
 ## [0.6.0] - 2026-10-21
 

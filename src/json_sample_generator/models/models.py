@@ -253,7 +253,9 @@ class Context(BaseModel):
     # The schema node as it was entered (a ``JsonRef``, a schema tagged
     # with its name, or an inline schema): the schema a discriminator on
     # this object names. ``$ref`` resolution and ``allOf`` merging keep
-    # it; a property, an array item or a oneOf/anyOf branch replaces it.
+    # it; a property, an array item or a oneOf/anyOf branch replaces it,
+    # except an inline branch the discriminator has no name for, which
+    # refines the object it is in and keeps it.
     entered_schema: Any = None
 
     def __getitem__(self, key: str) -> Any:

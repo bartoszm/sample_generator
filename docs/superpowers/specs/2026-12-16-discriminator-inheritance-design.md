@@ -109,3 +109,33 @@ generated on their own.
 
 - Where the reached-through `$ref` is kept (a new `Context` field or an
   argument), and how the shared skip checks are factored.
+
+## As built
+
+The implementation departs from the design above in these points; the
+code and `docs/SCENARIOS.md` are authoritative.
+
+- **Identity.** There is no stand-in and no `$ref` recorded in
+  `_generate_node`: `Context.entered_schema` holds the schema node as it
+  was entered (root, property, array item, `oneOf`/`anyOf` branch) and is
+  kept through `$ref` resolution and `allOf` merging.
+  `discriminator_name(object_schema, entered_schema)` reads the name from
+  it. An untagged root (a recursive schema, generated from the untagged
+  source document, or a hand-built `Schema` whose `base_uri` has a
+  fragment) is named by the base URI's fragment (`root_schema`).
+- **Inline branches.** "A merged schema that still has `oneOf`/`anyOf` is
+  named at that level, as today" no longer holds for a branch the
+  discriminator has no name for (an inline, untitled one):
+  `_generate_variant` keeps the discriminator in the merged schema and the
+  parent's `entered_schema`, so the object is named after the schema the
+  inline branch refines. A child `Dog` with an inline `oneOf` writes `Dog`
+  (or the outer mapping key), and a union of inline branches writes its
+  own name. An inner discriminator counts as naming the concrete type
+  (`_pins_property`) only when it can name one of its branches.
+- **Non-goals.** #25 union naming changed for inline-branch unions (see
+  above), and the rejection check moved (below), so a rejected outer name
+  is dropped rather than replaced by an inner one.
+- **Validation.** `_accepts` is not a skip rule at naming time: the name is
+  checked when it is written (`_pin_value`), so the warning is raised once
+  per object, only for a generated property, and names the schema
+  (`schema_path`). The remaining skip checks are in `_property_free`.

@@ -203,8 +203,11 @@ its own level names the concrete type (it has a discriminator for the
 property, or every branch pins it; a level that does neither is named by
 this one), when the value would not validate against the property's
 schema (`format` included), and when an override or `default_data` sets
-it. An inline branch is named only through a mapping that refers to its
-`title`. A branch that only wraps a reference, `allOf: [{$ref}]` with at
+it. An inline branch is named through a mapping that refers to its
+`title`; without one, the discriminator names the object the inline
+branch refines instead (a union `Pet` of inline branches writes `Pet`, a
+child `Dog` with a `oneOf` of inline branches writes `Dog`, or the key an
+outer mapping gives `Dog`). A branch that only wraps a reference, `allOf: [{$ref}]` with at
 most annotations such as `description`, is named like the reference. A
 mapping value is a reference, a file (`Dog.yaml` refers to the schema
 `Dog`) or a bare schema name. A name the property's schema rejects is left

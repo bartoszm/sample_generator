@@ -470,3 +470,86 @@ def test_discriminator_name_reads_the_branch_once(monkeypatch):
     named = disc_mod.discriminator_name(parent, {"x-schema-name": "Dog"})
     assert named == ("@type", "Dog")
     assert len(calls) <= 2
+
+
+# --- PR #27 review ----------------------------------------------------------
+
+
+def _inline_variant_child(parent, kind="oneOf"):
+    return {
+        "allOf": [
+            _ref(parent),
+            {
+                "type": "object",
+                "properties": {
+                    "a": {"type": "string"},
+                    "b": {"type": "string"},
+                },
+                kind: [{"required": ["a"]}, {"required": ["b"]}],
+            },
+        ]
+    }
+
+
+def test_inline_variant_child_keeps_outer_mapping_key():
+    doc = _pets()
+    schemas = doc["components"]["schemas"]
+    schemas["Dog"] = _inline_variant_child("Pet")
+    schemas["Root"] = _union(
+        mapping={
+            "dg": "#/components/schemas/Dog",
+            "ct": "#/components/schemas/Cat",
+        }
+    )
+    out = _samples(Schema.from_oas(doc, "Root"), n=30)
+    dogs = [s for s in out if "meow" not in s]
+    assert dogs and {s["petType"] for s in dogs} == {"dg"}
+    assert {s["petType"] for s in out if "meow" in s} == {"ct"}
+
+
+def test_union_of_inline_branches_named_after_itself():
+    branch = {
+        "type": "object",
+        "required": ["petType", "a"],
+        "properties": {"petType": {"type": "string"}, "a": {"type": "string"}},
+    }
+    doc = _doc(
+        Pet={
+            "discriminator": {"propertyName": "petType"},
+            "oneOf": [branch, {**branch, "required": ["petType"]}],
+        }
+    )
+    assert _types(_samples(Schema.from_oas(doc, "Pet"))) == {"Pet"}
+
+
+def test_hand_built_root_named_by_fragment():
+    schema = Schema(
+        data=_pet(), base_uri="file:///oas.json#/components/schemas/Pet"
+    )
+    assert _types(_samples(schema)) == {"Pet"}
+
+
+def test_title_fallback_reads_bare_filename():
+    from json_sample_generator.helpers.discriminator import (
+        discriminator_name,
+    )
+
+    parent = {
+        "discriminator": {
+            "propertyName": "petType",
+            "mapping": {"dg": "Dog.yaml"},
+        }
+    }
+    assert discriminator_name(parent, {"title": "Dog"}) == ("petType", "dg")
+
+
+def test_rejected_name_warning_names_the_schema():
+    doc = _pets()
+    doc["components"]["schemas"]["Pet"]["properties"]["petType"] = UUID
+    gen = JSONSchemaGenerator(Schema.from_oas(doc, "Dog"))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        gen.generate()
+    (w,) = [w for w in caught if REJECTED in str(w.message)]
+    assert "components/schemas/Dog" in str(w.message)
+    assert "json_sample_generator" not in w.filename

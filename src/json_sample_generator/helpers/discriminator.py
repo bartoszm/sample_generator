@@ -159,6 +159,15 @@ def _ref(branch: Any) -> Optional[str]:
     return ref if isinstance(ref, str) and ref else None
 
 
+def mapping_target_tail(target: Any) -> str:
+    """The name a ``discriminator.mapping`` value gives, compared with a
+    branch's ``title``: the schema name it refers to (a bare name, the
+    stem of a bare filename, the last segment of a named reference), else
+    the last segment of the value."""
+    text = str(target)
+    return _target_name(text) or text.rsplit("/", 1)[-1]
+
+
 def root_schema(data: Any, base_uri: Optional[str]) -> Any:
     """The schema a generated root stands for, for naming: *data* itself,
     or, when it carries no name and the base URI's fragment names a schema
@@ -254,6 +263,6 @@ def discriminator_name(
     title = selected.get("title") if isinstance(selected, dict) else None
     if isinstance(title, str):
         for key in keys:
-            if str(mapping[key]).rsplit("/", 1)[-1] == title:
+            if mapping_target_tail(mapping[key]) == title:
                 return prop, key
     return None

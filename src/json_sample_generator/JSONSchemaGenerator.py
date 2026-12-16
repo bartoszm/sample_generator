@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import random
 import re
 import warnings
@@ -17,6 +18,7 @@ from .DefaultValueGenerator import DefaultValueGenerator
 from .helpers import allof_merge, to_type
 from .helpers.discriminator import (
     discriminator_name,
+    mapping_target_tail,
     pin_values,
     refers_to,
 )
@@ -77,13 +79,16 @@ class _Branch:
 
     *key* is the string a selector named it by; *own* is the branch alone
     and *flat* the branch as generated (merged with the keywords next to
-    the composition), each with ``allOf`` merged."""
+    the composition), each with ``allOf`` merged. *name* is what the
+    parent's discriminator names it (:func:`discriminator_name`), if
+    anything."""
 
     kind: str
     selected: Any
     key: Optional[str]
     own: Any
     flat: Any
+    name: Optional[Tuple[str, str]]
 
 
 def _accepts(schema: Any, value: Any) -> bool:
@@ -112,6 +117,9 @@ def _length_ok(schema: Dict[str, Any], value: str) -> bool:
         high is None or len(value) <= high
     )
 
+
+# Frames of this package, skipped so a warning points at the caller.
+_PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 GeneratorFunctionType = Callable[[Dict[str, Any]], Callable[[], Any]]
 
@@ -595,13 +603,15 @@ class JSONSchemaGenerator:
         # discriminator on in the merged schema.
         other = "anyOf" if kind == "oneOf" else "oneOf"
         named = isinstance(parent.get("discriminator"), dict)
+        name = discriminator_name(parent, selected, key) if named else None
         # A branch the discriminator has no name for (an inline one, such
         # as {required: [...]}) refines the object the parent was entered
-        # as: the discriminator stays and names that object (a child of
-        # OpenAPI 3.0 inheritance with a oneOf/anyOf of its own).
-        anonymous = named and (
-            discriminator_name(parent, selected, key) is None
-        )
+        # as: the discriminator stays in the merged schema and names that
+        # object (a child of OpenAPI 3.0 inheritance with a oneOf/anyOf of
+        # its own, or a union of inline branches). The kept discriminator
+        # makes the siblings non-empty, so such a branch always takes the
+        # merge path below.
+        anonymous = named and name is None
         entered = ctx.entered_schema if anonymous else selected
         siblings = variant_siblings(
             parent,
@@ -610,7 +620,7 @@ class JSONSchemaGenerator:
             or ("discriminator" in parent and other in parent),
         )
         own = None
-        if named or (kind == "oneOf" and not siblings):
+        if (named and not anonymous) or (kind == "oneOf" and not siblings):
             own = self.allof_merger({"allOf": [selected]})
         if not siblings:
             # Recurse into the branch itself (keeps $ref identity and
@@ -628,7 +638,7 @@ class JSONSchemaGenerator:
                     excluded_properties=excluded,
                     pinned_properties=self._pinned(
                         ctx,
-                        _Branch(kind, selected, key, own, own),
+                        _Branch(kind, selected, key, own, own, name),
                         scenario,
                         builder,
                     ),
@@ -651,7 +661,7 @@ class JSONSchemaGenerator:
             "excluded_properties": excluded,
             "pinned_properties": self._pinned(
                 ctx,
-                _Branch(kind, selected, key, own, merged),
+                _Branch(kind, selected, key, own, merged, name),
                 scenario,
                 builder,
             ),
@@ -692,15 +702,17 @@ class JSONSchemaGenerator:
         its own ``oneOf``/``anyOf`` does, or that level has a discriminator
         for it: the inner level names the concrete type), when naming is
         off for a ``uniqueItems`` redraw, and when the scenario or
-        ``default_data`` sets the property (:meth:`_name_accepted`). A
+        ``default_data`` sets the property (:meth:`_property_free`). A
         name the property's schema rejects is dropped, with a warning,
         when it is written (:meth:`_pin_value`).
         """
         if not ctx.discriminator_naming:
             return None
-        kind, own, flat = branch.kind, branch.own, branch.flat
-        named = discriminator_name(
-            ctx.schema_data, branch.selected, branch.key
+        kind, own, flat, named = (
+            branch.kind,
+            branch.own,
+            branch.flat,
+            branch.name,
         )
         if named is None or not isinstance(flat, dict):
             return None
@@ -715,22 +727,21 @@ class JSONSchemaGenerator:
             flat, prop, own_properties=False, skip=kind
         ):
             return None
-        if not self._name_accepted(ctx, flat, prop, value, scenario, builder):
+        if not self._property_free(ctx, flat, prop, scenario, builder):
             return None
         return prop, value
 
-    def _name_accepted(
+    def _property_free(
         self,
         ctx: Context,
         flat: Dict[str, Any],
         prop: str,
-        value: str,
         scenario: Scenario,
         builder: SchemaGeneratorBuilder,
     ) -> bool:
         """True when the object *flat* generates the discriminator
         property *prop* and nothing else sets it (an override, a pattern
-        override, ``default_data``), so the name *value* can be pinned.
+        override, ``default_data``), so a name can be pinned for it.
         Whether the property's schema accepts the name is checked when it
         is written (:meth:`_pin_value`), once the property is generated."""
         props = flat.get("properties")
@@ -749,29 +760,33 @@ class JSONSchemaGenerator:
     ) -> Optional[Tuple[str, str]]:
         """The discriminator property of the object being generated and
         the value that names the schema it was entered as
-        (``ctx.entered_schema``): an object whose schema carries a
-        ``discriminator`` without ``oneOf``/``anyOf``, as OpenAPI 3.0
-        inheritance gives it (``Dog = allOf: [$ref Pet, ...]`` with the
-        discriminator on ``Pet``), or a parent generated on its own.
+        (``ctx.entered_schema``). The object's schema carries a
+        ``discriminator`` after ``allOf`` merging: OpenAPI 3.0 inheritance
+        (``Dog = allOf: [$ref Pet, ...]`` with the discriminator on
+        ``Pet``), a parent generated on its own, or the object behind an
+        inline ``oneOf``/``anyOf`` branch the discriminator has no name
+        for (:meth:`_generate_variant` keeps it in the merged schema).
 
-        ``None`` when naming is off, when there is no name, when a
-        ``oneOf``/``anyOf`` above already named the branch (the outer name
-        wins), when the schema pins the property itself, and in the cases
-        of :meth:`_name_accepted`."""
+        ``None`` when naming is off, when a ``oneOf``/``anyOf`` above
+        already pinned the property (the outer name wins; a named branch
+        whose merged schema inherits the discriminator ends here), when
+        there is no name, when the schema pins the property itself, and in
+        the cases of :meth:`_property_free`."""
         if not ctx.discriminator_naming:
             return None
         flat = ctx.schema_data
-        if not isinstance(flat.get("discriminator"), dict):
+        disc = flat.get("discriminator")
+        if not isinstance(disc, dict):
+            return None
+        if disc.get("propertyName") in dict(ctx.pinned_properties):
             return None
         named = discriminator_name(flat, ctx.entered_schema)
         if named is None:
             return None
         prop, value = named
-        if prop in dict(ctx.pinned_properties):
-            return None
         if self._pins_property(flat, prop):
             return None
-        if not self._name_accepted(ctx, flat, prop, value, scenario, builder):
+        if not self._property_free(ctx, flat, prop, scenario, builder):
             return None
         return prop, value
 
@@ -786,8 +801,9 @@ class JSONSchemaGenerator:
         """True when the schema *flat* (``allOf`` already merged) fixes
         the value of *prop* itself: its property has a ``const``, ``enum``
         or ``default``, or its own ``oneOf``/``anyOf`` (but ``skip``) has a
-        discriminator for *prop* or every branch of it fixes the value in
-        turn."""
+        discriminator for *prop* that names one of its branches (that level
+        names the concrete type; one with only inline branches names
+        nothing) or every branch of it fixes the value in turn."""
         pinned = (flat.get("properties") or {}).get(prop)
         if own_properties and pinned is not None:
             if isinstance(pinned, JsonRef) or "allOf" in pinned:
@@ -799,7 +815,11 @@ class JSONSchemaGenerator:
             if kind == skip or not isinstance(branches, list) or not branches:
                 continue
             disc = flat.get("discriminator")
-            if isinstance(disc, dict) and disc.get("propertyName") == prop:
+            if (
+                isinstance(disc, dict)
+                and disc.get("propertyName") == prop
+                and any(discriminator_name(flat, b) for b in branches)
+            ):
                 return True
             if depth < _MAX_NAMING_DEPTH and all(
                 self._pins_branch(b, prop, depth + 1) for b in branches
@@ -833,11 +853,12 @@ class JSONSchemaGenerator:
         if not (isinstance(container, dict) and prop in container):
             return generated
         if not _accepts(prop_schema, value):
+            where = f" in {ctx.schema_path}" if ctx.schema_path else ""
             warnings.warn(
-                f"discriminator value {value!r} for {prop!r} does not "
-                "match the property's schema; left as generated",
+                f"discriminator value {value!r} for {prop!r}{where} does "
+                "not match the property's schema; left as generated",
                 UserWarning,
-                stacklevel=2,
+                skip_file_prefixes=(_PACKAGE_DIR,),
             )
             return generated
         builder.set_value_at_path(path, value)
@@ -1017,7 +1038,7 @@ class JSONSchemaGenerator:
             for s in candidates:
                 if refers_to(target_ref, s):
                     return s
-            ref_tail = str(target_ref).rsplit("/", 1)[-1]
+            ref_tail = mapping_target_tail(target_ref)
             for s in candidates:
                 if s.get("title") == ref_tail:
                     return s
@@ -1365,9 +1386,11 @@ class JSONSchemaGenerator:
         # What a discriminator names the branch, written as soon as the
         # property is generated.
         pinned = dict(ctx.pinned_properties)
+        # _own_name decides that a name pinned above wins.
         own_name = self._own_name(ctx, scenario, builder)
         if own_name is not None:
-            pinned.setdefault(*own_name)
+            prop, value = own_name
+            pinned[prop] = value
         result: Dict[str, Any] = {}
 
         for k, v in props.items():

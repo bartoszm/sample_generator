@@ -145,3 +145,252 @@ def test_scenario_set_property_does_not_warn():
         warnings.simplefilter("error")
         out = _samples(Schema.from_oas(doc, "Root"), scenario=scenario)
     assert {s["petType"] for s in out} == {"x"}
+
+
+# --- inheritance: the discriminator names the schema generated -------------
+
+
+def _pets(**pet_disc):
+    return _doc(
+        Pet=_pet(**pet_disc),
+        Dog=_child("Pet", "bark"),
+        Cat=_child("Pet", "meow"),
+    )
+
+
+def _types(out):
+    return {s["petType"] for s in out}
+
+
+def _ref(name):
+    return {"$ref": f"#/components/schemas/{name}"}
+
+
+def _hand_built(doc, **root):
+    """A ``Schema(data=...)`` whose root holds the components and *root*,
+    so its ``$ref``s stay references."""
+    return Schema(data={**doc, **root}, base_uri="file:///oas.json")
+
+
+def test_child_named_after_itself():
+    out = _samples(Schema.from_oas(_pets(), "Dog"))
+    assert _types(out) == {"Dog"}
+
+
+def test_child_named_by_mapping_key():
+    doc = _pets(mapping={"dg": "#/components/schemas/Dog"})
+    assert _types(_samples(Schema.from_oas(doc, "Dog"))) == {"dg"}
+
+
+def test_child_bare_filename_mapping():
+    doc = _pets(mapping={"dg": "Dog.yaml"})
+    assert _types(_samples(Schema.from_oas(doc, "Dog"))) == {"dg"}
+
+
+def test_parent_alone_named_after_itself():
+    assert _types(_samples(Schema.from_oas(_pets(), "Pet"))) == {"Pet"}
+
+
+def test_multi_level_named_after_generated():
+    doc = _pets()
+    doc["components"]["schemas"]["Puppy"] = _child("Dog", "small")
+    out = _samples(Schema.from_oas(doc, "Puppy"))
+    assert _types(out) == {"Puppy"}
+    assert all(s["bark"] in (True, False) for s in out)
+
+
+def test_tmf_layout_own_discriminator():
+    disc = {
+        "propertyName": "@type",
+        "mapping": {
+            "Product": "#/components/schemas/Product",
+            "ProductBundle": "#/components/schemas/ProductBundle",
+        },
+    }
+    doc = _doc(
+        Entity={
+            "type": "object",
+            "required": ["@type"],
+            "properties": {"@type": {"type": "string"}},
+        },
+        Product={
+            "allOf": [
+                _ref("Entity"),
+                {"type": "object", "properties": {"name": {"type": "string"}}},
+            ],
+            "discriminator": disc,
+        },
+        ProductBundle={
+            "allOf": [
+                _ref("Product"),
+                {
+                    "type": "object",
+                    "properties": {"size": {"type": "integer"}},
+                },
+            ],
+            "discriminator": disc,
+        },
+    )
+    for name in ("Product", "ProductBundle"):
+        out = _samples(Schema.from_oas(doc, name))
+        assert {s["@type"] for s in out} == {name}
+
+
+def test_from_raw_data_fragment():
+    schema = Schema.from_raw_data(
+        _pets(), "file:///oas.json#/components/schemas/Dog"
+    )
+    assert _types(_samples(schema)) == {"Dog"}
+
+
+def test_hand_built_refs_property_and_items():
+    schema = _hand_built(
+        _pets(),
+        type="object",
+        required=["pet", "pets"],
+        properties={
+            "pet": _ref("Dog"),
+            "pets": {"type": "array", "minItems": 2, "items": _ref("Dog")},
+        },
+    )
+    for s in _samples(schema):
+        assert s["pet"]["petType"] == "Dog"
+        assert {p["petType"] for p in s["pets"]} == {"Dog"}
+
+
+def test_hand_built_root_not_named():
+    schema = Schema(data=_pet(), base_uri="file:///pet.json")
+    assert "Pet" not in _types(_samples(schema))
+
+
+def test_outer_oneof_name_wins():
+    doc = _pets()
+    doc["components"]["schemas"]["Root"] = _union(
+        mapping={
+            "dg": "#/components/schemas/Dog",
+            "ct": "#/components/schemas/Cat",
+        }
+    )
+    out = _samples(Schema.from_oas(doc, "Root"), n=20)
+    assert {s["petType"] for s in out if "bark" in s} == {"dg"}
+    assert {s["petType"] for s in out if "meow" in s} == {"ct"}
+
+
+def test_oneof_without_discriminator_names_branch():
+    doc = _pets()
+    doc["components"]["schemas"]["Root"] = {
+        "oneOf": [_ref("Dog"), _ref("Cat")]
+    }
+    out = _samples(Schema.from_oas(doc, "Root"), n=20)
+    assert {s["petType"] for s in out if "bark" in s} == {"Dog"}
+    assert {s["petType"] for s in out if "meow" in s} == {"Cat"}
+
+
+def test_union_ref_names_concrete_branch():
+    doc = _pets()
+    doc["components"]["schemas"]["PetUnion"] = {
+        "oneOf": [_ref("Dog"), _ref("Cat")]
+    }
+    schema = _hand_built(
+        doc,
+        type="object",
+        required=["pet"],
+        properties={"pet": _ref("PetUnion")},
+    )
+    for s in _samples(schema, n=20):
+        pet = s["pet"]
+        assert pet["petType"] == ("Dog" if "bark" in pet else "Cat")
+
+
+def test_recursive_parent_named():
+    doc = _pets()
+    pet = doc["components"]["schemas"]["Pet"]
+    pet["properties"]["friends"] = {
+        "type": "array",
+        "minItems": 1,
+        "items": _ref("Pet"),
+    }
+    out = _samples(Schema.from_oas(doc, "Dog"))
+    assert _types(out) == {"Dog"}
+    friends = [f for s in out for f in s.get("friends", [])]
+    assert friends and {f["petType"] for f in friends} == {"Pet"}
+
+
+def test_inline_child_not_named():
+    inline = {
+        "allOf": [
+            _ref("Pet"),
+            {"type": "object", "properties": {"bark": {"type": "boolean"}}},
+        ]
+    }
+    schema = _hand_built(
+        _pets(), type="object", required=["pet"], properties={"pet": inline}
+    )
+    assert "Pet" not in {s["pet"]["petType"] for s in _samples(schema)}
+
+
+def test_branch_const_kept():
+    doc = _pets()
+    doc["components"]["schemas"]["Dog"]["allOf"][1]["properties"][
+        "petType"
+    ] = {"const": "doggo"}
+    assert _types(_samples(Schema.from_oas(doc, "Dog"))) == {"doggo"}
+
+
+def test_parent_enum_kept():
+    doc = _pets()
+    doc["components"]["schemas"]["Pet"]["properties"]["petType"] = {
+        "type": "string",
+        "enum": ["dog", "cat"],
+    }
+    assert _types(_samples(Schema.from_oas(doc, "Dog"))) <= {"dog", "cat"}
+
+
+def test_override_kept():
+    scenario = Scenario(name="o", overrides={"petType": "x"})
+    out = _samples(Schema.from_oas(_pets(), "Dog"), scenario=scenario)
+    assert _types(out) == {"x"}
+
+
+def test_default_data_kept():
+    # default_data reaches only a root with its own top-level properties
+    # (an allOf root drops it, as before), so the parent is the root here.
+    scenario = Scenario(name="d", default_data={"petType": "y"})
+    out = _samples(Schema.from_oas(_pets(), "Pet"), scenario=scenario)
+    assert _types(out) == {"y"}
+
+
+def test_override_reads_name():
+    scenario = Scenario(
+        name="r", overrides={"name": lambda ctx: ctx["petType"] + "-1"}
+    )
+    out = _samples(Schema.from_oas(_pets(), "Dog"), scenario=scenario)
+    assert {s["name"] for s in out} == {"Dog-1"}
+
+
+def test_scenario_only_not_added():
+    scenario = Scenario(name="s", scenario_only=True, overrides={"bark": True})
+    for s in _samples(Schema.from_oas(_pets(), "Dog"), scenario=scenario):
+        assert "petType" not in s
+
+
+def test_minimal_mode_required_named():
+    scenario = Scenario(name="m", minimal_mode=True)
+    out = _samples(Schema.from_oas(_pets(), "Dog"), scenario=scenario)
+    assert _types(out) == {"Dog"}
+
+
+def test_optional_property_not_added_in_minimal_mode():
+    doc = _pets()
+    doc["components"]["schemas"]["Pet"]["required"] = []
+    scenario = Scenario(name="m", minimal_mode=True)
+    for s in _samples(Schema.from_oas(doc, "Dog"), scenario=scenario):
+        assert "petType" not in s
+
+
+def test_rejected_name_warns_inheritance():
+    doc = _pets()
+    doc["components"]["schemas"]["Pet"]["properties"]["petType"] = UUID
+    with pytest.warns(UserWarning, match=REJECTED):
+        out = _samples(Schema.from_oas(doc, "Dog"))
+    assert "Dog" not in _types(out)

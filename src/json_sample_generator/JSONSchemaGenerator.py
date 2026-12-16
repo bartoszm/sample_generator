@@ -615,6 +615,7 @@ class JSONSchemaGenerator:
             return self._generate_node(
                 ctx.copy(
                     schema_data=selected,
+                    entered_schema=selected,
                     excluded_properties=excluded,
                     pinned_properties=self._pinned(
                         ctx,
@@ -636,6 +637,7 @@ class JSONSchemaGenerator:
 
         updates: Dict[str, Any] = {
             "schema_data": merged,
+            "entered_schema": selected,
             "parent_schema": parent,
             "excluded_properties": excluded,
             "pinned_properties": self._pinned(
@@ -739,6 +741,40 @@ class JSONSchemaGenerator:
             )
             return False
         return True
+
+    def _own_name(
+        self,
+        ctx: Context,
+        scenario: Scenario,
+        builder: SchemaGeneratorBuilder,
+    ) -> Optional[Tuple[str, str]]:
+        """The discriminator property of the object being generated and
+        the value that names the schema it was entered as
+        (``ctx.entered_schema``): an object whose schema carries a
+        ``discriminator`` without ``oneOf``/``anyOf``, as OpenAPI 3.0
+        inheritance gives it (``Dog = allOf: [$ref Pet, ...]`` with the
+        discriminator on ``Pet``), or a parent generated on its own.
+
+        ``None`` when naming is off, when there is no name, when a
+        ``oneOf``/``anyOf`` above already named the branch (the outer name
+        wins), when the schema pins the property itself, and in the cases
+        of :meth:`_name_accepted`."""
+        if not ctx.discriminator_naming:
+            return None
+        flat = ctx.schema_data
+        if not isinstance(flat.get("discriminator"), dict):
+            return None
+        named = discriminator_name(flat, ctx.entered_schema)
+        if named is None:
+            return None
+        prop, value = named
+        if prop in dict(ctx.pinned_properties):
+            return None
+        if self._pins_property(flat, prop):
+            return None
+        if not self._name_accepted(ctx, flat, prop, value, scenario, builder):
+            return None
+        return prop, value
 
     def _pins_property(
         self,
@@ -1129,6 +1165,7 @@ class JSONSchemaGenerator:
             child_ctx = ctx.copy(
                 prop_path=join_path(ctx.prop_path, i),
                 schema_data=items,
+                entered_schema=items,
                 parent_schema=schema,
                 schema_path=item_schema_path or ctx.schema_path,
                 data=builder.generated,
@@ -1318,6 +1355,9 @@ class JSONSchemaGenerator:
         # What a discriminator names the branch, written as soon as the
         # property is generated.
         pinned = dict(ctx.pinned_properties)
+        own_name = self._own_name(ctx, scenario, builder)
+        if own_name is not None:
+            pinned.setdefault(*own_name)
         result: Dict[str, Any] = {}
 
         for k, v in props.items():
@@ -1341,6 +1381,7 @@ class JSONSchemaGenerator:
             child_ctx = ctx.copy(
                 prop_path=child_path,
                 schema_data=v,
+                entered_schema=v,
                 parent_schema=ctx.schema_data,
                 schema_path=child_schema_path,
                 data=builder.generated,

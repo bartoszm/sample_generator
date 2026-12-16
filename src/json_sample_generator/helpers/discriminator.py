@@ -157,6 +157,19 @@ def _ref(branch: Any) -> Optional[str]:
     return ref if isinstance(ref, str) and ref else None
 
 
+def root_schema(data: Any, base_uri: Optional[str]) -> Any:
+    """The schema a generated root stands for, for naming: *data* itself,
+    or, when it carries no name and the base URI's fragment names a schema
+    (``…#/components/schemas/Dog``, as ``Schema.from_oas`` and
+    ``Schema.from_raw_data`` set it), a copy tagged with that name. A
+    recursive schema is generated from the document it was loaded from,
+    whose schemas carry no tags."""
+    if not isinstance(data, dict) or _tag(data) is not None:
+        return data
+    name = schema_name(base_uri)
+    return data if name is None else {**data, SCHEMA_NAME_KEY: name}
+
+
 def branch_schema_name(branch: Any) -> Optional[str]:
     """The name of the named schema *branch* stands for, else ``None``."""
     branch = _unwrap(branch)

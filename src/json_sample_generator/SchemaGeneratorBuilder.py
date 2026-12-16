@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, List, Optional
 
+from .helpers.discriminator import root_schema
 from .helpers.utils import get_value_at_path, set_value_at_path
 from .models import Context, Schema
 
@@ -39,6 +40,7 @@ class SchemaGeneratorBuilder:
             schema_data=schema.data,
             schema_path=schema.base_uri,
             data=self.generated,
+            entered_schema=root_schema(schema.data, schema.base_uri),
         )
 
     def with_context(self, context: Context) -> SchemaGeneratorBuilder:

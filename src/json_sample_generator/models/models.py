@@ -250,6 +250,11 @@ class Context(BaseModel):
     # False while a uniqueItems redraw gives up naming branches (a few
     # names cannot make many items distinct). Inherited by the subtree.
     discriminator_naming: bool = True
+    # The schema node as it was entered (a ``JsonRef``, a schema tagged
+    # with its name, or an inline schema): the schema a discriminator on
+    # this object names. ``$ref`` resolution and ``allOf`` merging keep
+    # it; a property, an array item or a oneOf/anyOf branch replaces it.
+    entered_schema: Any = None
 
     def __getitem__(self, key: str) -> Any:
         return self.data[key]

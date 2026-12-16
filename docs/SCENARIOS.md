@@ -199,9 +199,9 @@ require, one `scenario_only` does not cover); the random draws are the
 ones made without a discriminator. A generated `null` is replaced too. The
 value is left as generated when the branch pins the property with its own
 `const`, `enum` or `default`, when the branch is polymorphic in turn and
-its own level names the concrete type (it has a discriminator for the
-property, or every branch pins it; a level that does neither is named by
-this one), when the value would not validate against the property's
+its own level names the concrete type (its discriminator names the inner
+branch chosen, or every branch pins it; an inner branch that is not
+named there keeps this level's name), when the value would not validate against the property's
 schema (`format` included), and when an override or `default_data` sets
 it. An inline branch is named through a mapping that refers to its
 `title`; without one, the discriminator names the object the inline

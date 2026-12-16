@@ -130,8 +130,12 @@ code and `docs/SCENARIOS.md` are authoritative.
   parent's `entered_schema`, so the object is named after the schema the
   inline branch refines. A child `Dog` with an inline `oneOf` writes `Dog`
   (or the outer mapping key), and a union of inline branches writes its
-  own name. An inner discriminator counts as naming the concrete type
-  (`_pins_property`) only when it can name one of its branches.
+  own name. An inner discriminator no longer stops the outer level from
+  pinning its name (`_pins_property`): the outer name is pinned, and an
+  inner branch the inner discriminator names pins its own after it, which
+  wins; an inner branch it cannot name keeps the outer name.
+  `_property_free` accepts a property declared only in the branches of an
+  inner `oneOf`/`anyOf`.
 - **Non-goals.** #25 union naming changed for inline-branch unions (see
   above), and the rejection check moved (below), so a rejected outer name
   is dropped rather than replaced by an inner one.

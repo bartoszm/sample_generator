@@ -553,3 +553,138 @@ def test_rejected_name_warning_names_the_schema():
     (w,) = [w for w in caught if REJECTED in str(w.message)]
     assert "components/schemas/Dog" in str(w.message)
     assert "json_sample_generator" not in w.filename
+
+
+# --- PR #27 re-review -------------------------------------------------------
+
+
+def _outer_root(doc):
+    doc["components"]["schemas"]["Root"] = _union(
+        mapping={
+            "dg": "#/components/schemas/Dog",
+            "ct": "#/components/schemas/Cat",
+        }
+    )
+    return _samples(Schema.from_oas(doc, "Root"), n=30)
+
+
+def _branch_types(out):
+    """Discriminator values by branch: ``cat`` or ``dog``."""
+    seen = {}
+    for s in out:
+        seen.setdefault("cat" if "meow" in s else "dog", set()).add(
+            s["petType"]
+        )
+    return seen
+
+
+def test_outer_key_kept_for_mixed_inner_branches():
+    doc = _doc(
+        Pet=_pet(),
+        Cat=_child("Pet", "meow"),
+        Beagle=_flagged("beagle"),
+        Dog={
+            "allOf": [
+                _ref("Pet"),
+                {
+                    "type": "object",
+                    "properties": {"a": {"type": "string"}},
+                    "oneOf": [_ref("Beagle"), {"required": ["a"]}],
+                },
+            ]
+        },
+    )
+    out = _outer_root(doc)
+    inline = [s for s in out if "meow" not in s and "beagle" not in s]
+    assert inline and {s["petType"] for s in inline} == {"dg"}
+
+
+@pytest.mark.parametrize("mapping", [None, {"bg": "Beagle"}])
+def test_outer_key_kept_for_inner_union_of_inline_branches(mapping):
+    disc = {"propertyName": "petType"}
+    if mapping:
+        disc["mapping"] = mapping
+    beagle = {**_flagged("beagle"), "title": "Beagle"}
+    doc = _doc(
+        Cat=_flagged("meow"),
+        Dog={"discriminator": disc, "oneOf": [beagle, _flagged("poodle")]},
+    )
+    out = _outer_root(doc)
+    poodles = [s for s in out if "poodle" in s]
+    assert poodles and {s["petType"] for s in poodles} == {"dg"}
+    if mapping:
+        beagles = [s for s in out if "beagle" in s]
+        assert beagles and {s["petType"] for s in beagles} == {"bg"}
+    assert {s["petType"] for s in out if "meow" in s} == {"ct"}
+
+
+def test_inner_ref_union_still_names_concrete_type():
+    doc = _doc(
+        Cat=_flagged("meow"),
+        Beagle=_flagged("beagle"),
+        Poodle=_flagged("poodle"),
+        Dog={
+            "discriminator": {"propertyName": "petType"},
+            "oneOf": [_ref("Beagle"), _ref("Poodle")],
+        },
+    )
+    out = _outer_root(doc)
+    for s in out:
+        expected = (
+            "ct" if "meow" in s else ("Beagle" if "beagle" in s else "Poodle")
+        )
+        assert s["petType"] == expected
+
+
+def test_non_string_property_name_does_not_raise():
+    pet = _pet()
+    pet["discriminator"]["propertyName"] = ["petType"]
+    out = _samples(Schema(data=pet, base_uri="file:///pet.json"))
+    assert all(isinstance(s["petType"], str) for s in out)
+
+
+def test_inline_branch_skips_the_mapping_scan(monkeypatch):
+    import json_sample_generator.helpers.discriminator as disc_mod
+
+    calls = []
+    matches = disc_mod._matches
+
+    def counting(target, identity):
+        calls.append(target)
+        return matches(target, identity)
+
+    monkeypatch.setattr(disc_mod, "_matches", counting)
+    mapping = {f"T{i}": f"#/components/schemas/T{i}" for i in range(150)}
+    parent = {"discriminator": {"propertyName": "t", "mapping": mapping}}
+    assert disc_mod.discriminator_name(parent, {"type": "object"}) is None
+    assert calls == []
+
+
+def test_package_dir_ends_with_separator():
+    import importlib
+    import os
+
+    gen_mod = importlib.import_module(
+        "json_sample_generator.JSONSchemaGenerator"
+    )
+    assert gen_mod._PACKAGE_DIR.endswith(os.sep)
+
+
+def test_str_selector_reads_bare_filename_mapping():
+    doc = _doc(
+        Pet={
+            "discriminator": {
+                "propertyName": "petType",
+                "mapping": {"dg": "Dog.yaml", "ct": "Cat.yaml"},
+            },
+            "oneOf": [
+                {**_flagged("bark"), "title": "Dog"},
+                {**_flagged("meow"), "title": "Cat"},
+            ],
+        }
+    )
+    scenario = Scenario(
+        name="s", oneof_selectors={"": lambda ctx, candidates: "dg"}
+    )
+    out = _samples(Schema.from_oas(doc, "Pet"), scenario=scenario)
+    assert all("bark" in s for s in out)

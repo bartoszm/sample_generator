@@ -119,7 +119,7 @@ def _length_ok(schema: Dict[str, Any], value: str) -> bool:
 
 
 # Frames of this package, skipped so a warning points at the caller.
-_PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+_PACKAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "")
 
 GeneratorFunctionType = Callable[[Dict[str, Any]], Callable[[], Any]]
 
@@ -739,13 +739,17 @@ class JSONSchemaGenerator:
         scenario: Scenario,
         builder: SchemaGeneratorBuilder,
     ) -> bool:
-        """True when the object *flat* generates the discriminator
-        property *prop* and nothing else sets it (an override, a pattern
-        override, ``default_data``), so a name can be pinned for it.
-        Whether the property's schema accepts the name is checked when it
-        is written (:meth:`_pin_value`), once the property is generated."""
+        """True when the object *flat* can generate the discriminator
+        property *prop* (it declares it, or has a ``oneOf``/``anyOf`` whose
+        branches may) and nothing else sets it (an override, a pattern
+        override, ``default_data``), so a name can be pinned for it. The
+        object handler writes it only if the property is generated, and
+        checks then whether its schema accepts the name
+        (:meth:`_pin_value`)."""
         props = flat.get("properties")
-        if not isinstance(props, dict) or prop not in props:
+        if not (isinstance(props, dict) and prop in props) and not any(
+            isinstance(flat.get(k), list) for k in ("oneOf", "anyOf")
+        ):
             return False
         path = join_path(ctx.prop_path, prop)
         if self._scenario_defined(path, scenario):
@@ -778,7 +782,8 @@ class JSONSchemaGenerator:
         disc = flat.get("discriminator")
         if not isinstance(disc, dict):
             return None
-        if disc.get("propertyName") in dict(ctx.pinned_properties):
+        prop = disc.get("propertyName")
+        if not isinstance(prop, str) or prop in dict(ctx.pinned_properties):
             return None
         named = discriminator_name(flat, ctx.entered_schema)
         if named is None:
@@ -800,10 +805,13 @@ class JSONSchemaGenerator:
     ) -> bool:
         """True when the schema *flat* (``allOf`` already merged) fixes
         the value of *prop* itself: its property has a ``const``, ``enum``
-        or ``default``, or its own ``oneOf``/``anyOf`` (but ``skip``) has a
-        discriminator for *prop* that names one of its branches (that level
-        names the concrete type; one with only inline branches names
-        nothing) or every branch of it fixes the value in turn."""
+        or ``default``, or every branch of its own ``oneOf``/``anyOf`` (but
+        ``skip``) fixes the value in turn.
+
+        A discriminator of that inner level does not count: the outer
+        level pins its name, and an inner branch the inner discriminator
+        names pins its own after it, which wins (the concrete type). An
+        inner branch it cannot name keeps the outer name."""
         pinned = (flat.get("properties") or {}).get(prop)
         if own_properties and pinned is not None:
             if isinstance(pinned, JsonRef) or "allOf" in pinned:
@@ -814,13 +822,6 @@ class JSONSchemaGenerator:
             branches = flat.get(kind)
             if kind == skip or not isinstance(branches, list) or not branches:
                 continue
-            disc = flat.get("discriminator")
-            if (
-                isinstance(disc, dict)
-                and disc.get("propertyName") == prop
-                and any(discriminator_name(flat, b) for b in branches)
-            ):
-                return True
             if depth < _MAX_NAMING_DEPTH and all(
                 self._pins_branch(b, prop, depth + 1) for b in branches
             ):

@@ -254,9 +254,12 @@ def discriminator_name(
     if preferred in mapping:
         keys.insert(0, preferred)
     identity = _identity(selected)
-    for key in keys:
-        if _matches(mapping[key], identity):
-            return prop, key
+    ref, tag, _ = identity
+    if ref is not None or tag is not None:
+        # an inline branch has no reference a mapping value could name
+        for key in keys:
+            if _matches(mapping[key], identity):
+                return prop, key
     name = branch_schema_name(selected)
     if name is not None:
         return prop, name

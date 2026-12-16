@@ -14,6 +14,7 @@ implicit mapping). Two things identify the schema a branch stands for:
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin
 
@@ -101,6 +102,7 @@ def _is_bare_name(target: str) -> bool:
 _SCHEMA_FILE_SUFFIXES = (".yaml", ".yml", ".json")
 
 
+@lru_cache(maxsize=4096)
 def _target_name(target: str) -> Optional[str]:
     """The name of the schema a ``discriminator.mapping`` value names: a
     bare name itself, a bare filename (``Dog.yaml``) its stem, a reference
@@ -186,20 +188,36 @@ def refers_to(target: Any, branch: Any) -> bool:
     ``#/definitions/Pet`` of two documents are two schemas. A bare name is
     compared with the schema's name, a bare filename (``Dog.yaml``) by its
     stem."""
-    if not isinstance(target, str) or not target:
-        return False
+    return _matches(target, _identity(branch))
+
+
+# What a mapping value is compared with: the branch's ``$ref``, its name
+# tag and the base URI its reference resolves against.
+_Identity = Tuple[Optional[str], Optional[str], str]
+
+
+def _identity(branch: Any) -> _Identity:
     branch = _unwrap(branch)
     ref = _ref(branch)
+    base = ""
+    if ref is not None:
+        try:
+            # the proxy forwards attribute lookups to the schema it stands
+            # for
+            base = object.__getattribute__(branch, "base_uri") or ""
+        except AttributeError:
+            base = ""
+    return ref, _tag(branch), base
+
+
+def _matches(target: Any, identity: _Identity) -> bool:
+    if not isinstance(target, str) or not target:
+        return False
+    ref, tag, base = identity
     if ref is None:
-        tag = _tag(branch)
         return tag is not None and tag == _target_name(target)
     if target.startswith("#") and ref.startswith("#"):
         return target == ref
-    try:
-        # the proxy forwards attribute lookups to the schema it stands for
-        base = object.__getattribute__(branch, "base_uri") or ""
-    except AttributeError:
-        base = ""
     if urljoin(base, target) == urljoin(base, ref):
         return True
     return _is_bare_name(target) and _target_name(target) == schema_name(ref)
@@ -226,8 +244,9 @@ def discriminator_name(
     keys = list(mapping)
     if preferred in mapping:
         keys.insert(0, preferred)
+    identity = _identity(selected)
     for key in keys:
-        if refers_to(mapping[key], selected):
+        if _matches(mapping[key], identity):
             return prop, key
     name = branch_schema_name(selected)
     if name is not None:

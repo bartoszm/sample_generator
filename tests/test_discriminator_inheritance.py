@@ -449,3 +449,24 @@ def test_child_with_inline_variants_named(kind):
         ]
     }
     assert _types(_samples(Schema.from_oas(doc, "Dog"), n=20)) == {"Dog"}
+
+
+def test_discriminator_name_reads_the_branch_once(monkeypatch):
+    # TMF-style mappings list every subtype: the branch is read once, not
+    # once per mapping key.
+    import json_sample_generator.helpers.discriminator as disc_mod
+
+    calls = []
+    unwrap = disc_mod._unwrap
+
+    def counting(branch):
+        calls.append(branch)
+        return unwrap(branch)
+
+    monkeypatch.setattr(disc_mod, "_unwrap", counting)
+    mapping = {f"T{i}": f"#/components/schemas/T{i}" for i in range(150)}
+    mapping["Dog"] = "#/components/schemas/Dog"
+    parent = {"discriminator": {"propertyName": "@type", "mapping": mapping}}
+    named = disc_mod.discriminator_name(parent, {"x-schema-name": "Dog"})
+    assert named == ("@type", "Dog")
+    assert len(calls) <= 2

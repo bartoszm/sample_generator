@@ -551,7 +551,7 @@ def test_rejected_name_warning_names_the_schema():
         warnings.simplefilter("always")
         gen.generate()
     (w,) = [w for w in caught if REJECTED in str(w.message)]
-    assert "components/schemas/Dog" in str(w.message)
+    assert " in Dog " in str(w.message)
     assert "json_sample_generator" not in w.filename
 
 
@@ -688,3 +688,92 @@ def test_str_selector_reads_bare_filename_mapping():
     )
     out = _samples(Schema.from_oas(doc, "Pet"), scenario=scenario)
     assert all("bark" in s for s in out)
+
+
+# --- PR #27 round-3 review --------------------------------------------------
+
+
+def _pinned_inner(keyword):
+    beagle = _flagged("beagle")
+    value = ["beagle"] if keyword == "enum" else "beagle"
+    beagle["properties"]["petType"] = {"type": "string", keyword: value}
+    return _doc(
+        Cat=_flagged("meow"),
+        Beagle=beagle,
+        Poodle=_flagged("poodle"),
+        Dog={
+            "discriminator": {"propertyName": "petType"},
+            "oneOf": [_ref("Beagle"), _ref("Poodle")],
+        },
+    )
+
+
+@pytest.mark.parametrize("keyword", ["const", "enum"])
+def test_inner_branch_pin_wins_without_warning(keyword):
+    doc = _pinned_inner(keyword)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = _outer_root(doc)
+    beagles = [s for s in out if "beagle" in s]
+    assert beagles and {s["petType"] for s in beagles} == {"beagle"}
+
+
+def test_inner_branch_default_keeps_outer_name_off():
+    out = _outer_root(_pinned_inner("default"))
+    beagles = [s for s in out if "beagle" in s]
+    assert beagles and not {s["petType"] for s in beagles} & {"dg", "Beagle"}
+
+
+def test_anyof_next_to_oneof_does_not_name_its_mixin():
+    mix_a = {
+        "type": "object",
+        "required": ["x"],
+        "properties": {"x": {"type": "string"}},
+    }
+    mix_b = {
+        "type": "object",
+        "required": ["y"],
+        "properties": {"y": {"type": "string"}},
+    }
+    doc = _doc(
+        MixA=mix_a,
+        MixB=mix_b,
+        Cat=_flagged("meow"),
+        Root={
+            "type": "object",
+            "properties": {"petType": {"type": "string"}},
+            "discriminator": {
+                "propertyName": "petType",
+                "mapping": {"ct": "#/components/schemas/Cat"},
+            },
+            "anyOf": [_ref("MixA"), _ref("MixB")],
+            "oneOf": [_ref("Cat"), _flagged("poodle")],
+        },
+    )
+    out = _samples(Schema.from_oas(doc, "Root"), n=30)
+    poodles = [s for s in out if "poodle" in s]
+    assert poodles and {s["petType"] for s in poodles} == {"Root"}
+    assert {s["petType"] for s in out if "meow" in s} == {"ct"}
+
+
+def test_rejected_name_warning_names_the_branch_schema():
+    dog = _flagged("bark")
+    dog["properties"]["petType"] = UUID
+    doc = _doc(
+        Dog=dog,
+        Cat=_flagged("meow"),
+        Holder={
+            "type": "object",
+            "required": ["pet"],
+            "properties": {"pet": _ref("Root")},
+        },
+        Root=_union(),
+    )
+    gen = JSONSchemaGenerator(Schema.from_oas(doc, "Holder"))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for seed in range(10):
+            random.seed(seed)
+            gen.generate()
+    messages = {str(w.message) for w in caught if REJECTED in str(w.message)}
+    assert messages and all(" in Dog " in m for m in messages)

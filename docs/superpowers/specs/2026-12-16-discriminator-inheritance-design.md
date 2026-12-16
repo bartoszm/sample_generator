@@ -135,7 +135,10 @@ code and `docs/SCENARIOS.md` are authoritative.
   inner branch the inner discriminator names pins its own after it, which
   wins; an inner branch it cannot name keeps the outer name.
   `_property_free` accepts a property declared only in the branches of an
-  inner `oneOf`/`anyOf`.
+  inner `oneOf`/`anyOf`. `_pinned` drops an inherited name for a property
+  the chosen branch fixes itself (`const`, `enum`, `default`), and an
+  `anyOf` level next to a `oneOf` names nothing and keeps the parent's
+  `entered_schema` for the `oneOf` level.
 - **Non-goals.** #25 union naming changed for inline-branch unions (see
   above), and the rejection check moved (below), so a rejected outer name
   is dropped rather than replaced by an inner one.

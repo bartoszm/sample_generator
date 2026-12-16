@@ -17,6 +17,7 @@ from proxytypes import LazyProxy
 from .DefaultValueGenerator import DefaultValueGenerator
 from .helpers import allof_merge, to_type
 from .helpers.discriminator import (
+    branch_schema_name,
     discriminator_name,
     mapping_target_tail,
     pin_values,
@@ -602,7 +603,11 @@ class JSONSchemaGenerator:
         # branches, but the anyOf level is handled first: it hands the
         # discriminator on in the merged schema.
         other = "anyOf" if kind == "oneOf" else "oneOf"
-        named = isinstance(parent.get("discriminator"), dict)
+        # The anyOf level next to a oneOf names nothing (its branches are
+        # mixins); it keeps the object the parent was entered as for the
+        # oneOf level to name.
+        hands_on = kind == "anyOf" and isinstance(parent.get("oneOf"), list)
+        named = isinstance(parent.get("discriminator"), dict) and not hands_on
         name = discriminator_name(parent, selected, key) if named else None
         # A branch the discriminator has no name for (an inline one, such
         # as {required: [...]}) refines the object the parent was entered
@@ -612,7 +617,7 @@ class JSONSchemaGenerator:
         # makes the siblings non-empty, so such a branch always takes the
         # merge path below.
         anonymous = named and name is None
-        entered = ctx.entered_schema if anonymous else selected
+        entered = ctx.entered_schema if anonymous or hands_on else selected
         siblings = variant_siblings(
             parent,
             kind,
@@ -678,12 +683,25 @@ class JSONSchemaGenerator:
         builder: SchemaGeneratorBuilder,
     ) -> Tuple[Tuple[str, Any], ...]:
         """The discriminator values the object handler writes for the
-        *branch* chosen: those already pinned plus, when the parent has a
-        discriminator that names the branch, its property and name."""
+        *branch* chosen: those pinned above that the branch does not fix
+        itself (a ``const``, ``enum`` or ``default`` of its own wins over
+        an outer name), plus, when the parent has a discriminator that
+        names the branch, its property and name."""
+        inherited = ctx.pinned_properties
+        if inherited:
+            alone = branch.own
+            if alone is None:
+                alone = self.allof_merger({"allOf": [branch.selected]})
+            if isinstance(alone, dict):
+                inherited = tuple(
+                    (prop, value)
+                    for prop, value in inherited
+                    if not self._pins_property(alone, prop)
+                )
         naming = self._branch_name(ctx, branch, scenario, builder)
         if naming is None:
-            return ctx.pinned_properties
-        return ctx.pinned_properties + (naming,)
+            return inherited
+        return inherited + (naming,)
 
     def _branch_name(
         self,
@@ -699,8 +717,9 @@ class JSONSchemaGenerator:
 
         ``None``, leaving the property as generated, when the branch pins
         it itself (``const``, ``enum`` or ``default``, or every branch of
-        its own ``oneOf``/``anyOf`` does, or that level has a discriminator
-        for it: the inner level names the concrete type), when naming is
+        its own ``oneOf``/``anyOf`` does; an inner discriminator does not
+        count: a branch it names is pinned after this one and wins), when
+        a ``oneOf`` next to this ``anyOf`` level names it, when naming is
         off for a ``uniqueItems`` redraw, and when the scenario or
         ``default_data`` sets the property (:meth:`_property_free`). A
         name the property's schema rejects is dropped, with a warning,
@@ -854,7 +873,8 @@ class JSONSchemaGenerator:
         if not (isinstance(container, dict) and prop in container):
             return generated
         if not _accepts(prop_schema, value):
-            where = f" in {ctx.schema_path}" if ctx.schema_path else ""
+            schema = branch_schema_name(ctx.entered_schema) or ctx.schema_path
+            where = f" in {schema}" if schema else ""
             warnings.warn(
                 f"discriminator value {value!r} for {prop!r}{where} does "
                 "not match the property's schema; left as generated",

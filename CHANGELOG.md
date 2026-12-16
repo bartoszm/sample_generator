@@ -112,6 +112,13 @@ The format is based on Keep a Changelog.
 - A discriminated `oneOf`/`anyOf` whose branches are inline and untitled
   writes the union's own name (`Pet`) where it used to write a random
   value (issue #26).
+- An outer discriminated union names a branch that is polymorphic in turn
+  whenever the inner level does not name the inner branch: an inner union
+  of inline branches, or a `oneOf` that declares the property only in its
+  branches, now gets the outer mapping key (`dg`) where it used to get a
+  random value. An inner branch the inner discriminator names, or one
+  that fixes the property itself (`const`, `enum`, `default`), still
+  decides (issue #26).
 - The title fallback of a `discriminator.mapping` value, for naming and
   for `str` selectors, reads a bare filename by its stem (`Dog.yaml`
   matches a branch titled `Dog`).

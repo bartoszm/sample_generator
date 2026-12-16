@@ -206,7 +206,23 @@ schema (`format` included), and when an override or `default_data` sets
 it. An inline branch is named only through a mapping that refers to its
 `title`. A branch that only wraps a reference, `allOf: [{$ref}]` with at
 most annotations such as `description`, is named like the reference. A
-mapping value is a reference, a file or a bare schema name.
+mapping value is a reference, a file (`Dog.yaml` refers to the schema
+`Dog`) or a bare schema name. A name the property's schema rejects is left
+as generated with a `UserWarning`.
+
+The same naming applies without `oneOf`/`anyOf`, to OpenAPI 3.0
+inheritance: an object whose schema carries a discriminator (after `allOf`
+is merged) is named after the schema being generated. With
+`Dog = allOf: [$ref Pet, ...]` and the discriminator on `Pet`, generating
+`Dog` sets `petType` to `Dog`, or to the mapping key that refers to `Dog`;
+a discriminator next to the child's own `allOf`, with a mapping that lists
+the child, works the same way, and `Pet` generated on its own gets `Pet`.
+`Puppy = allOf: [$ref Dog, ...]` is named `Puppy`. The schema is known by
+its name (`x-schema-name`, or the base URI's fragment for the root) or the
+`$ref` it was reached through, so an inline schema and a root of
+`Schema(data=...)` without a fragment are not named. A name a `oneOf`/
+`anyOf` above already gave the branch wins, and the rules above for when
+the value is left as generated apply too.
 
 `Schema.from_oas` and `Schema.from_raw_data` resolve the `$ref`s before the
 generator sees them, so they put the name of every schema of

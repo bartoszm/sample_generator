@@ -97,6 +97,22 @@ def _is_bare_name(target: str) -> bool:
     return "/" not in target and "#" not in target
 
 
+# Extensions of a file a bare-filename mapping value names (``Dog.yaml``).
+_SCHEMA_FILE_SUFFIXES = (".yaml", ".yml", ".json")
+
+
+def _target_name(target: str) -> Optional[str]:
+    """The name of the schema a ``discriminator.mapping`` value names: a
+    bare name itself, a bare filename (``Dog.yaml``) its stem, a reference
+    the schema it points at."""
+    if not _is_bare_name(target):
+        return schema_name(target)
+    for suffix in _SCHEMA_FILE_SUFFIXES:
+        if target.endswith(suffix) and len(target) > len(suffix):
+            return target[: -len(suffix)]
+    return target
+
+
 # Keys a wrapper around a single ``$ref`` may carry without becoming a
 # schema of its own (OpenAPI 3.0 puts a ``description`` or ``nullable``
 # next to a ``$ref`` by wrapping it in an ``allOf``).
@@ -150,22 +166,20 @@ def branch_schema_name(branch: Any) -> Optional[str]:
 
 def refers_to(target: Any, branch: Any) -> bool:
     """True when *target*, a ``discriminator.mapping`` value (a reference,
-    a file or a bare schema name), names the schema *branch* stands for.
+    a bare filename or a bare schema name), names the schema *branch*
+    stands for.
 
     A reference is resolved against the branch's base URI, so
     ``#/definitions/Pet`` of two documents are two schemas. A bare name is
-    compared with the schema's name."""
+    compared with the schema's name, a bare filename (``Dog.yaml``) by its
+    stem."""
     if not isinstance(target, str) or not target:
         return False
     branch = _unwrap(branch)
     ref = _ref(branch)
     if ref is None:
         tag = _tag(branch)
-        if tag is None:
-            return False
-        return tag == (
-            target if _is_bare_name(target) else schema_name(target)
-        )
+        return tag is not None and tag == _target_name(target)
     if target.startswith("#") and ref.startswith("#"):
         return target == ref
     try:
@@ -175,7 +189,7 @@ def refers_to(target: Any, branch: Any) -> bool:
         base = ""
     if urljoin(base, target) == urljoin(base, ref):
         return True
-    return _is_bare_name(target) and target == schema_name(ref)
+    return _is_bare_name(target) and _target_name(target) == schema_name(ref)
 
 
 def discriminator_name(

@@ -394,3 +394,39 @@ def test_rejected_name_warns_inheritance():
     with pytest.warns(UserWarning, match=REJECTED):
         out = _samples(Schema.from_oas(doc, "Dog"))
     assert "Dog" not in _types(out)
+
+
+# --- review fixes -----------------------------------------------------------
+
+
+def test_inheritance_valid_name_does_not_warn():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = _samples(Schema.from_oas(_pets(), "Dog"))
+    assert _types(out) == {"Dog"}
+
+
+def test_no_warning_for_a_property_not_generated():
+    doc = _pets()
+    pet = doc["components"]["schemas"]["Pet"]
+    pet["required"] = []
+    pet["properties"]["petType"] = UUID
+    scenario = Scenario(name="m", minimal_mode=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = _samples(Schema.from_oas(doc, "Dog"), scenario=scenario)
+    assert all("petType" not in s for s in out)
+
+
+def test_rejected_name_warns_once_per_object():
+    doc = _pets()
+    doc["components"]["schemas"]["Pet"]["properties"]["petType"] = {
+        "type": "string",
+        "pattern": "^[a-z]+$",
+    }
+    doc["components"]["schemas"]["Root"] = _union()
+    gen = JSONSchemaGenerator(Schema.from_oas(doc, "Root"))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        gen.generate()
+    assert len([w for w in caught if REJECTED in str(w.message)]) == 1

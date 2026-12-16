@@ -682,10 +682,10 @@ class JSONSchemaGenerator:
         it itself (``const``, ``enum`` or ``default``, or every branch of
         its own ``oneOf``/``anyOf`` does, or that level has a discriminator
         for it: the inner level names the concrete type), when naming is
-        off for a ``uniqueItems`` redraw, and in the cases of
-        :meth:`_name_accepted` (the value would not validate against the
-        property's schema, which warns, or the scenario or
-        ``default_data`` sets the property).
+        off for a ``uniqueItems`` redraw, and when the scenario or
+        ``default_data`` sets the property (:meth:`_name_accepted`). A
+        name the property's schema rejects is dropped, with a warning,
+        when it is written (:meth:`_pin_value`).
         """
         if not ctx.discriminator_naming:
             return None
@@ -721,26 +721,16 @@ class JSONSchemaGenerator:
     ) -> bool:
         """True when the object *flat* generates the discriminator
         property *prop* and nothing else sets it (an override, a pattern
-        override, ``default_data``), so the name *value* can be written.
-        A name the property's schema rejects (a ``pattern``, a ``format``
-        such as ``uuid``) is not written, with a warning."""
+        override, ``default_data``), so the name *value* can be pinned.
+        Whether the property's schema accepts the name is checked when it
+        is written (:meth:`_pin_value`), once the property is generated."""
         props = flat.get("properties")
         if not isinstance(props, dict) or prop not in props:
             return False
         path = join_path(ctx.prop_path, prop)
         if self._scenario_defined(path, scenario):
             return False
-        if builder.has_value_at_path(path):
-            return False
-        if not _accepts(props[prop], value):
-            warnings.warn(
-                f"discriminator value {value!r} for {prop!r} does not "
-                "match the property's schema; left as generated",
-                UserWarning,
-                stacklevel=2,
-            )
-            return False
-        return True
+        return not builder.has_value_at_path(path)
 
     def _own_name(
         self,
@@ -822,16 +812,27 @@ class JSONSchemaGenerator:
         value: Any,
         generated: Any,
         builder: SchemaGeneratorBuilder,
+        prop_schema: Any,
     ) -> Any:
         """Write the name of the branch over the value just generated for
         *prop* at *path*. Nothing is added: a property the generator left
         out stays out, and a ``null`` it wrote is a value like any other,
-        so the random draws are the ones made without a discriminator."""
+        so the random draws are the ones made without a discriminator. A
+        name *prop_schema* rejects (a ``pattern``, a ``format`` such as
+        ``uuid``) is not written, with a warning."""
         container = builder.get_value_at_path(ctx.prop_path)
-        if isinstance(container, dict) and prop in container:
-            builder.set_value_at_path(path, value)
-            return value
-        return generated
+        if not (isinstance(container, dict) and prop in container):
+            return generated
+        if not _accepts(prop_schema, value):
+            warnings.warn(
+                f"discriminator value {value!r} for {prop!r} does not "
+                "match the property's schema; left as generated",
+                UserWarning,
+                stacklevel=2,
+            )
+            return generated
+        builder.set_value_at_path(path, value)
+        return value
 
     def _required_only_elsewhere(
         self, schemas: List[Any], selected: Any, merged: Dict[str, Any]
@@ -1393,7 +1394,7 @@ class JSONSchemaGenerator:
             result[k] = self._generate_node(child_ctx, scenario, builder)
             if k in pinned:
                 result[k] = self._pin_value(
-                    ctx, k, child_path, pinned[k], result[k], builder
+                    ctx, k, child_path, pinned[k], result[k], builder, v
                 )
 
         return result

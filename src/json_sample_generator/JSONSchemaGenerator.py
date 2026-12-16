@@ -594,12 +594,21 @@ class JSONSchemaGenerator:
         # branches, but the anyOf level is handled first: it hands the
         # discriminator on in the merged schema.
         other = "anyOf" if kind == "oneOf" else "oneOf"
+        named = isinstance(parent.get("discriminator"), dict)
+        # A branch the discriminator has no name for (an inline one, such
+        # as {required: [...]}) refines the object the parent was entered
+        # as: the discriminator stays and names that object (a child of
+        # OpenAPI 3.0 inheritance with a oneOf/anyOf of its own).
+        anonymous = named and (
+            discriminator_name(parent, selected, key) is None
+        )
+        entered = ctx.entered_schema if anonymous else selected
         siblings = variant_siblings(
             parent,
             kind,
-            keep_discriminator="discriminator" in parent and other in parent,
+            keep_discriminator=anonymous
+            or ("discriminator" in parent and other in parent),
         )
-        named = isinstance(parent.get("discriminator"), dict)
         own = None
         if named or (kind == "oneOf" and not siblings):
             own = self.allof_merger({"allOf": [selected]})
@@ -615,7 +624,7 @@ class JSONSchemaGenerator:
             return self._generate_node(
                 ctx.copy(
                     schema_data=selected,
-                    entered_schema=selected,
+                    entered_schema=entered,
                     excluded_properties=excluded,
                     pinned_properties=self._pinned(
                         ctx,
@@ -637,7 +646,7 @@ class JSONSchemaGenerator:
 
         updates: Dict[str, Any] = {
             "schema_data": merged,
-            "entered_schema": selected,
+            "entered_schema": entered,
             "parent_schema": parent,
             "excluded_properties": excluded,
             "pinned_properties": self._pinned(

@@ -430,3 +430,22 @@ def test_rejected_name_warns_once_per_object():
         warnings.simplefilter("always")
         gen.generate()
     assert len([w for w in caught if REJECTED in str(w.message)]) == 1
+
+
+@pytest.mark.parametrize("kind", ["oneOf", "anyOf"])
+def test_child_with_inline_variants_named(kind):
+    doc = _pets()
+    doc["components"]["schemas"]["Dog"] = {
+        "allOf": [
+            _ref("Pet"),
+            {
+                "type": "object",
+                "properties": {
+                    "a": {"type": "string"},
+                    "b": {"type": "string"},
+                },
+                kind: [{"required": ["a"]}, {"required": ["b"]}],
+            },
+        ]
+    }
+    assert _types(_samples(Schema.from_oas(doc, "Dog"), n=20)) == {"Dog"}

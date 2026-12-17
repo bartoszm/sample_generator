@@ -433,7 +433,9 @@ class JSONSchemaGenerator:
             return self._handle_array(ctx, scenario, builder)
         else:
             # If scenario default_data already provides a value at this path, keep it
-            if builder.has_value_at_path(path):
+            if builder.has_value_at_path(path) and not builder.is_unset_root(
+                path
+            ):
                 return builder.get_value_at_path(path)
             if scenario.scenario_only:
                 return None

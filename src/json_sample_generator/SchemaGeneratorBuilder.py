@@ -81,6 +81,12 @@ class SchemaGeneratorBuilder:
             return self.generated
         return set_value_at_path(path, self.generated, value)
 
+    def is_unset_root(self, path: str) -> bool:
+        """True while *path* is the root and the root still holds the
+        empty dict it starts as, which is a placeholder and not a
+        generated or ``default_data`` value."""
+        return not path and self.generated == {}
+
     def ensure_container(self, path: str, container: Any) -> Any:
         """
         Write an empty *container* (``{}`` or ``[]``) at *path* unless a
@@ -94,8 +100,8 @@ class SchemaGeneratorBuilder:
         # list in place). The root Context built before that still holds
         # the old dict; child contexts are given builder.generated, so
         # overrides always see the live result.
-        root_becomes_list = (
-            not path and existing == {} and isinstance(container, list)
+        root_becomes_list = self.is_unset_root(path) and isinstance(
+            container, list
         )
         if existing is not None and not root_becomes_list:
             return existing

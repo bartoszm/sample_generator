@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import string
 from datetime import timezone
 from fractions import Fraction
@@ -10,8 +11,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import rstr
 from faker import Faker
+from jsonschema import Draft202012Validator
 
 from .helpers import to_type
+from .helpers.utils import format_checker
 
 try:  # Python 3.11+
     from re._constants import MAXREPEAT
@@ -28,6 +31,10 @@ STRING_ATTEMPTS = 50
 # formats with several renderings benefit from more than one.
 FIXED_SHAPE_ATTEMPTS = 10
 
+# Rounds of draws, one per scalar type, for a schema without ``type``
+# whose ``not`` rules some values out.
+ANY_ATTEMPTS = 50
+
 # Candidate factors tried for a float ``multipleOf`` before the schema is
 # declared unsatisfiable (float rounding can make a factor unusable).
 MULTIPLE_ATTEMPTS = 64
@@ -41,6 +48,18 @@ FIXED_SHAPE_FORMATS = frozenset({"uuid", "ipv6", "date", "time", "date-time"})
 # Formats whose values can be built to any reachable length.
 FREE_FORM_FORMATS = frozenset(
     {"email", "uri", "url", "hostname", "phone", "ipv4"}
+)
+
+# Keywords that say what a schema without ``type`` is meant to hold.
+_STRING_KEYWORDS = frozenset({"minLength", "maxLength", "pattern", "format"})
+_NUMERIC_KEYWORDS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+    }
 )
 
 _LETTERS = string.ascii_lowercase
@@ -181,9 +200,7 @@ class DefaultValueGenerator:
             return lambda: random.choice(schema["enum"])
 
         if "type" not in schema:
-            raise ValueError(
-                f"Schema {json.dumps(schema)} must contain a 'type' key."
-            )
+            return lambda: self._any_value(schema)
 
         typ = to_type(schema)
         if typ == "string":
@@ -195,6 +212,70 @@ class DefaultValueGenerator:
         if typ == "boolean":
             return lambda: random.choice([True, False])
         return lambda: None
+
+    def _any_value(self, schema: Dict[str, Any]) -> Any:
+        """A value for a schema without ``type``.
+
+        Such a schema accepts any value, and a keyword that constrains one
+        type says nothing about the others, so a string usually will do
+        and a schema with only numeric keywords gets a number. When that
+        cannot be generated (an empty range) or ``not`` rules it out, a
+        value of another type that the schema accepts is returned.
+        """
+        preferred = "string"
+        if _STRING_KEYWORDS.isdisjoint(schema) and not (
+            _NUMERIC_KEYWORDS.isdisjoint(schema)
+        ):
+            preferred = "number"
+
+        validator = Draft202012Validator(
+            schema, format_checker=format_checker()
+        )
+
+        def accepted(value: Any) -> bool:
+            try:
+                return validator.is_valid(value)
+            except Exception as exc:
+                raise ValueError(
+                    f"Schema {json.dumps(schema, default=str)} has no 'type' "
+                    f"key and cannot be checked for a value it accepts: {exc}"
+                ) from exc
+
+        def draw(typ: str) -> Tuple[bool, Any]:
+            try:
+                return True, self._type_generator({**schema, "type": typ})()
+            except (ValueError, re.error):
+                # re.error: a pattern Python cannot compile, such as \p{L}
+                return False, None
+
+        if "not" not in schema:
+            for typ in dict.fromkeys((preferred, "string")):
+                drawn, value = draw(typ)
+                if drawn:
+                    return value
+        else:
+            # `not` may rule out most draws of a type and still allow some
+            types = list(
+                dict.fromkeys(
+                    (preferred, "string", "number", "integer", "boolean")
+                )
+            )
+            for _ in range(ANY_ATTEMPTS):
+                for typ in list(types):
+                    drawn, value = draw(typ)
+                    if not drawn:
+                        # it will not fit next time either, and finding
+                        # that out can be slow
+                        types.remove(typ)
+                    elif accepted(value):
+                        return value
+        for value in ("", 0, True, {}, [], None):
+            if accepted(value):
+                return value
+        raise ValueError(
+            f"Schema {json.dumps(schema, default=str)} has no 'type' key, "
+            "and no value could be found that it accepts."
+        )
 
     @staticmethod
     def _unsatisfiable(what: str, schema: Dict[str, Any]) -> ValueError:

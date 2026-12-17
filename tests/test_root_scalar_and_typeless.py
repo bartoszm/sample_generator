@@ -153,3 +153,32 @@ class TestTypeless:
         gen = JSONSchemaGenerator(Schema(data=_object_with({"not": {}})))
         with pytest.raises(ValueError, match="no value could be found"):
             gen.generate()
+
+    @pytest.mark.parametrize(
+        "prop",
+        [{"not": {"pattern": "e"}}, {"not": {"minLength": 5}}],
+        ids=str,
+    )
+    def test_not_that_only_some_strings_satisfy(self, prop):
+        _assert_valid(_object_with(prop), n=100)
+
+    def test_unique_items_that_exclude_strings(self):
+        _assert_valid(
+            {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "uniqueItems": True,
+                "items": {"not": {"type": "string"}},
+            }
+        )
+
+    @pytest.mark.parametrize(
+        "prop",
+        [{"not": {"pattern": "\\p{L}"}}, {"not": {"type": "int64"}}],
+        ids=["unsupported-regex", "unknown-type"],
+    )
+    def test_not_that_cannot_be_checked_is_refused(self, prop):
+        gen = JSONSchemaGenerator(Schema(data=_object_with(prop)))
+        with pytest.raises(ValueError, match="cannot be checked"):
+            gen.generate()

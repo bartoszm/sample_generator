@@ -30,6 +30,10 @@ STRING_ATTEMPTS = 50
 # formats with several renderings benefit from more than one.
 FIXED_SHAPE_ATTEMPTS = 10
 
+# Rounds of draws, one per scalar type, for a schema without ``type``
+# whose ``not`` rules some values out.
+ANY_ATTEMPTS = 50
+
 # Candidate factors tried for a float ``multipleOf`` before the schema is
 # declared unsatisfiable (float rounding can make a factor unusable).
 MULTIPLE_ATTEMPTS = 64
@@ -223,19 +227,39 @@ class DefaultValueGenerator:
         ):
             preferred = "number"
 
-        def accepted(value: Any) -> bool:
-            return Draft202012Validator(
-                schema, format_checker=format_checker()
-            ).is_valid(value)
+        validator = Draft202012Validator(
+            schema, format_checker=format_checker()
+        )
 
-        for typ in dict.fromkeys((preferred, "string")):
+        def accepted(value: Any) -> bool:
             try:
-                value = self._type_generator({**schema, "type": typ})()
+                return validator.is_valid(value)
+            except Exception as exc:
+                raise ValueError(
+                    f"Schema {json.dumps(schema, default=str)} has no 'type' "
+                    f"key and cannot be checked for a value it accepts: {exc}"
+                ) from exc
+
+        def draw(typ: str) -> Tuple[bool, Any]:
+            try:
+                return True, self._type_generator({**schema, "type": typ})()
             except ValueError:
-                continue
-            if "not" not in schema or accepted(value):
-                return value
-        for value in (0, True, {}, [], None):
+                return False, None
+
+        if "not" not in schema:
+            for typ in dict.fromkeys((preferred, "string")):
+                drawn, value = draw(typ)
+                if drawn:
+                    return value
+        else:
+            # `not` may rule out most draws of a type and still allow some
+            types = (preferred, "string", "number", "integer", "boolean")
+            for _ in range(ANY_ATTEMPTS):
+                for typ in dict.fromkeys(types):
+                    drawn, value = draw(typ)
+                    if drawn and accepted(value):
+                        return value
+        for value in ("", 0, True, {}, [], None):
             if accepted(value):
                 return value
         raise ValueError(

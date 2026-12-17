@@ -237,6 +237,10 @@ the missing `id`, although `Thing` would accept it.
 Only `oneOf` is covered. A `discriminator` next to an `anyOf` is not
 applied, so a value that any branch accepts is valid.
 
+The validator is for Draft 2020-12. A subschema whose `$schema` names
+another dialect, such as draft-07 or 2019-09, is validated by jsonschema's
+validator for that dialect, without the discriminator.
+
 Plain `oneOf` semantics apply when there is no discriminator, the property
 is missing or not a string, or its value names none of the branches. That
 includes a value a branch allows only through its own `const` or `enum`.

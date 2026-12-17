@@ -390,3 +390,11 @@ def test_a_referenced_branch_beats_a_branch_titled_like_it():
     validator = discriminator_validator(_raw(oas, "Pet"))
     assert validator.is_valid({"kind": "dog", "volume": 3})
     assert not validator.is_valid({"kind": "dog"})
+
+
+def test_the_validator_class_has_its_own_name():
+    assert DiscriminatorValidator.__name__ == "DiscriminatorValidator"
+    assert DiscriminatorValidator.__qualname__ == "DiscriminatorValidator"
+    assert (
+        DiscriminatorValidator.__module__ == "json_sample_generator.validation"
+    )

@@ -92,6 +92,11 @@ DiscriminatorValidator = jsonschema.validators.extend(
 )
 
 
+# extend() names the class after jsonschema's factory
+DiscriminatorValidator.__name__ = "DiscriminatorValidator"
+DiscriminatorValidator.__qualname__ = "DiscriminatorValidator"
+DiscriminatorValidator.__module__ = __name__
+
 _stock_evolve = DiscriminatorValidator.evolve
 
 

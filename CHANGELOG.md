@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
 ### Added
 
 - `discriminator_validator` and `DiscriminatorValidator`: a Draft 2020-12

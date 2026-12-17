@@ -35,7 +35,7 @@ from .scenario_enum import (
 from .SchemaGeneratorBuilder import SchemaGeneratorBuilder
 from .validation import DiscriminatorValidator, discriminator_validator
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "JSONSchemaGenerator",

@@ -296,3 +296,38 @@ def test_parent_lists_its_subtypes_in_inline_wrappers(as_property):
         sample = gen.generate()
         dog = sample["dog"] if as_property else sample
         assert set(dog) == {"petType", "bark"}
+
+
+@pytest.mark.parametrize("as_property", [False, True])
+def test_an_inline_wrapper_keeps_the_constraint_it_adds(as_property):
+    size = {"properties": {"size": {"enum": ["S"]}}}
+    doc = _doc(
+        Pet={
+            "type": "object",
+            "oneOf": [{"allOf": [_ref("Dog"), size]}],
+        },
+        Dog={
+            "allOf": [
+                _ref("Pet"),
+                {
+                    "type": "object",
+                    "required": ["size"],
+                    "properties": {"size": {"type": "string"}},
+                },
+            ]
+        },
+        Holder={
+            "type": "object",
+            "required": ["dog"],
+            "properties": {"dog": _ref("Dog")},
+        },
+    )
+    gen = JSONSchemaGenerator(
+        _from_oas(doc, "Holder" if as_property else "Dog")
+    )
+    for seed in range(20):
+        random.seed(seed)
+        Faker.seed(seed)
+        sample = gen.generate()
+        dog = sample["dog"] if as_property else sample
+        assert dog == {"size": "S"}

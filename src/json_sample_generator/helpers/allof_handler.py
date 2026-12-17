@@ -23,7 +23,8 @@ def allof_merge(
     merged that extends that parent through ``allOf``: the parent lists
     its subtypes (``Pet: oneOf [Dog, Cat]``,
     ``Dog: allOf [Pet, ...]``), and a subtype stands for itself. The
-    ``oneOf``/``anyOf`` of *ctx* itself is never left out.
+    ``oneOf``/``anyOf`` of *ctx* itself is never left out. What an inline
+    ``allOf`` branch adds to the subtype is merged in place of the list.
 
     Deduplication:
     - Repeated $ref parents are merged only once (by $ref string).
@@ -131,9 +132,12 @@ def allof_merge(
             return [branch]
         return [branch, *parts]
 
-    def lists_a_merged_subtype(owner: Any, branches: Any) -> bool:
+    def subtype_constraints(owner: Any, branches: Any) -> Optional[List[Any]]:
+        """None unless *branches* list a subtype of *owner* that is being
+        merged. Otherwise what the branch listing it adds to the subtype:
+        nothing for the subtype itself, the rest of an inline wrapper."""
         if not isinstance(branches, list):
-            return False
+            return None
         # Imported here: discriminator imports variants, which imports this
         # module.
         from .discriminator import _unwrap
@@ -143,11 +147,16 @@ def allof_merge(
                 subject = unwrap_ref(_unwrap(candidate))
                 if subject is owner:
                     continue
-                if is_merged(candidate, subject) and extends(
-                    subject, owner, set()
-                ):
-                    return True
-        return False
+                if not is_merged(candidate, subject):
+                    continue
+                if not extends(subject, owner, set()):
+                    continue
+                if candidate is branch:
+                    return []
+                rest = [p for p in branch["allOf"] if p is not candidate]
+                rest.append({k: v for k, v in branch.items() if k != "allOf"})
+                return rest
+        return None
 
     def merge_required(dst: Dict[str, Any], incoming: Any) -> None:
         if incoming is None:
@@ -202,14 +211,19 @@ def allof_merge(
     # Merge in order
     result: Dict[str, Any] = {}
     for owner, part in chain:
+        added: List[Any] = []
         if owner is not root and ("oneOf" in part or "anyOf" in part):
-            dropped = {
-                k
-                for k in ("oneOf", "anyOf")
-                if lists_a_merged_subtype(owner, part.get(k))
-            }
+            dropped = set()
+            for kind in ("oneOf", "anyOf"):
+                constraints = subtype_constraints(owner, part.get(kind))
+                if constraints is not None:
+                    dropped.add(kind)
+                    added.extend(constraints)
             if dropped:
                 part = {k: v for k, v in part.items() if k not in dropped}
         merge_shallow(result, part)
+        for constraint in added:
+            for _, extra in flatten_allof(constraint):
+                merge_shallow(result, extra)
 
     return result

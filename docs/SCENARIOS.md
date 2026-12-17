@@ -233,8 +233,10 @@ The parent may also list its subtypes (`Pet` has `oneOf: [$ref Dog, $ref
 Cat]` while `Dog = allOf: [$ref Pet, ...]`). `Pet` then generates a `Dog` or
 a `Cat`, and `Dog` generates a `Dog`: a `oneOf`/`anyOf` inherited through
 `allOf` is dropped when one of its branches is a schema being merged and
-extends, through `allOf`, the schema that declares it. Any other inherited
-`oneOf`/`anyOf` is kept.
+extends, through `allOf`, the schema that declares it. That includes a
+branch that lists the subtype with a constraint on top (`{allOf: [$ref Dog,
+{required: [bark]}]}`); the constraint still applies to `Dog`. Any other
+inherited `oneOf`/`anyOf` is kept.
 
 When the subtype is the root being generated, the parent has to list it by
 a `#/.../Dog` reference to be recognised. A parent that lists it through an

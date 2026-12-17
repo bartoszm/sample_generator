@@ -33,6 +33,7 @@ from .scenario_enum import (
     minimal_scenarios,
 )
 from .SchemaGeneratorBuilder import SchemaGeneratorBuilder
+from .validation import DiscriminatorValidator, discriminator_validator
 
 __version__ = "0.6.0"
 
@@ -45,6 +46,8 @@ __all__ = [
     "collect_variant_sites",
     "cartesian_scenarios",
     "minimal_scenarios",
+    "DiscriminatorValidator",
+    "discriminator_validator",
     # Break scenarios
     "BreakKind",
     "BreakRule",

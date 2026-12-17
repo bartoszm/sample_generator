@@ -19,7 +19,7 @@ from .helpers import allof_merge, to_type
 from .helpers.discriminator import (
     branch_schema_name,
     discriminator_name,
-    mapping_target_tail,
+    mapped_branches,
     pin_values,
     refers_to,
 )
@@ -1055,14 +1055,9 @@ class JSONSchemaGenerator:
         # branch whose title is the last segment of the reference
         target_ref = mapping.get(name)
         if target_ref is not None:
-            candidates = [s for s in schemas if isinstance(s, dict)]
-            for s in candidates:
-                if refers_to(target_ref, s):
-                    return s
-            ref_tail = mapping_target_tail(target_ref)
-            for s in candidates:
-                if s.get("title") == ref_tail:
-                    return s
+            mapped = mapped_branches(target_ref, schemas)
+            if mapped:
+                return mapped[0]
 
         # 2b. match by the discriminator property's const/default/enum
         if prop_name:

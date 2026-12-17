@@ -8,6 +8,15 @@ The format is based on Keep a Changelog.
 
 ### Added
 
+- `discriminator_validator` and `DiscriminatorValidator`: a Draft 2020-12
+  validator that, at a `oneOf` with an OpenAPI `discriminator`, checks only
+  the branch the discriminator value names, so samples of overlapping
+  branches (TMF v5 `...RefOrValue`) validate. `anyOf` is not covered, nor
+  are subschemas in another dialect, and `unevaluatedProperties` on an
+  outer schema still counts every matching branch (issue #30).
+- `validate_breaks(..., discriminator=True)` validates with
+  `DiscriminatorValidator`, so a break in one of several overlapping
+  `oneOf` branches is seen. Off by default (issue #30).
 - `ValidationFailure.unchecked_format` and `ValidationFailure.checked`: a
   `format_violation` of a format the validator cannot check (`url`, which
   JSON Schema does not define, or any other format it does not know, such

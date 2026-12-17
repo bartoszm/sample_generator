@@ -25,6 +25,7 @@ from .breaker import SampleBreaker
 from .helpers.utils import format_checker, path_startswith
 from .models.break_models import BreakKind, BreakRule, BreakScenario
 from .models.models import Schema
+from .validation import discriminator_validator
 
 
 @dataclass
@@ -197,6 +198,8 @@ def validate_breaks(
     schema: Schema,
     broken_sample: dict,
     scenario: BreakScenario,
+    *,
+    discriminator: bool = False,
 ) -> List[ValidationFailure]:
     """Check that *broken_sample* fails validation in the expected places.
 
@@ -208,6 +211,9 @@ def validate_breaks(
         The output of :func:`~.apply_break_scenario`.
     scenario:
         The break scenario that was applied.
+    discriminator:
+        Validate with OpenAPI discriminator semantics, for a schema whose
+        ``oneOf`` branches overlap (see :func:`~.discriminator_validator`).
 
     Returns
     -------
@@ -222,14 +228,18 @@ def validate_breaks(
 
     Notes
     -----
-    Uses ``jsonschema.Draft202012Validator``.  The schema is used as-is
-    (the caller is responsible for ref resolution when needed).
+    Uses ``jsonschema.Draft202012Validator`` unless *discriminator* is
+    set.  The schema is used as-is (the caller is responsible for ref
+    resolution when needed).
     """
     checker = format_checker()
-    validator = jsonschema.Draft202012Validator(
-        schema.data,
-        format_checker=checker,
-    )
+    if discriminator:
+        validator = discriminator_validator(schema, format_checker=checker)
+    else:
+        validator = jsonschema.Draft202012Validator(
+            schema.data,
+            format_checker=checker,
+        )
     all_errors: List[jsonschema.ValidationError] = list(
         validator.iter_errors(broken_sample)
     )

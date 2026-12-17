@@ -183,6 +183,73 @@ schema = Schema.from_oas(
 
 The returned `Schema` will have `base_uri="https://api.example.com/schemas.json#/components/schemas/Pet"`, and the `JSONSchemaGenerator` will use this for any further ref resolution.
 
+## Validating samples: `oneOf` and the discriminator
+
+Generated samples follow OpenAPI's reading of a `oneOf` with a
+`discriminator`. When the branches overlap, that is not the same as strict
+JSON Schema, which requires a value to match exactly one branch:
+
+```yaml
+ThingRef:
+  type: object
+  required: [id]
+  properties:
+    id: {type: string}
+    "@type": {type: string}
+Thing:  # open, nothing required: accepts every ThingRef sample too
+  type: object
+  properties:
+    id: {type: string}
+    "@type": {type: string}
+ThingRefOrValue:
+  oneOf:
+    - $ref: "#/components/schemas/ThingRef"
+    - $ref: "#/components/schemas/Thing"
+  discriminator:
+    propertyName: "@type"
+```
+
+`{"id": "1", "@type": "ThingRef"}` is a correct `ThingRefOrValue` in
+OpenAPI, but `jsonschema.Draft202012Validator` rejects it as valid under
+both branches. TMF v5 `...RefOrValue` schemas have this shape. To validate
+such samples, use `discriminator_validator`:
+
+```python
+from json_sample_generator import JSONSchemaGenerator, discriminator_validator
+from json_sample_generator.models import Schema
+
+schema = Schema.from_oas(oas, name="ThingRefOrValue")
+sample = JSONSchemaGenerator(schema).generate()
+
+validator = discriminator_validator(schema)
+validator.validate(sample)
+```
+
+It takes a `Schema` or a JSON Schema dict and returns a regular
+`jsonschema` validator (`is_valid`, `iter_errors`, `validate`). At a `oneOf`
+with a `discriminator`, nested ones included, the value of `propertyName`
+selects the branch: a key of `mapping`, or the name of the referenced
+schema. A mapping value selects the branch that refers to its schema or,
+if none does, the branch with that schema's name as `title`. Only the
+selected branch is checked, so `{"@type": "ThingRef"}` fails for
+the missing `id`, although `Thing` would accept it.
+
+Only `oneOf` is covered. A `discriminator` next to an `anyOf` is not
+applied, so a value that any branch accepts is valid.
+
+The validator is for Draft 2020-12. A subschema whose `$schema` names
+another dialect, such as draft-07 or 2019-09, is validated by jsonschema's
+validator for that dialect, without the discriminator.
+
+Plain `oneOf` semantics apply when there is no discriminator, the property
+is missing or not a string, or its value names none of the branches. That
+includes a value a branch allows only through its own `const` or `enum`.
+
+`unevaluatedProperties` counts only the properties of the selected branch
+when it is written next to the `oneOf`. When it is on an outer schema that
+reaches the `oneOf` through `allOf` or `$ref`, jsonschema still counts the
+properties of every branch that matches.
+
 ## See Also
 
 - [`docs/SCENARIOS.md`](SCENARIOS.md) — Scenario overrides and the Context object

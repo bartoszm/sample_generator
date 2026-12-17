@@ -131,6 +131,8 @@ sample = gen.generate()
 
 This correctly resolves cross-component `$ref` pointers. See the full guide in [`docs/OPENAPI.md`](docs/OPENAPI.md) for advanced usage, the `jsonref` caching details, and when to use `from_raw_data` vs `from_oas`.
 
+If the branches of a `oneOf` overlap and a `discriminator` tells them apart, validate samples with `discriminator_validator(schema)`: see [Validating samples](docs/OPENAPI.md#validating-samples-oneof-and-the-discriminator).
+
 ## User guide: Scalar constraints
 
 When no scenario override applies, `DefaultValueGenerator` draws a value

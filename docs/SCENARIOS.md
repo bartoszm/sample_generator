@@ -236,6 +236,12 @@ a `Cat`, and `Dog` generates a `Dog`: a `oneOf`/`anyOf` inherited through
 extends, through `allOf`, the schema that declares it. Any other inherited
 `oneOf`/`anyOf` is kept.
 
+When the subtype is the root being generated, the parent has to list it by
+a `#/.../Dog` reference to be recognised. A parent that lists it through an
+alias (`DogAlias: {$ref: Dog}`), or a multi-file schema that lists
+`Dog.json`, is not: `Dog` is then generated merged with one of the listed
+subtypes.
+
 `Schema.from_oas` and `Schema.from_raw_data` resolve the `$ref`s before the
 generator sees them, so they put the name of every schema of
 `components/schemas`, `definitions` and `$defs` on the schema itself

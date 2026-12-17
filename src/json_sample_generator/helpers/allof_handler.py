@@ -19,8 +19,9 @@ def allof_merge(
     preserved (no deep copying).
 
     A ``oneOf``/``anyOf`` inherited from a parent is left out when one of
-    its branches is a schema being merged and extends that parent through
-    ``allOf``: the parent lists its subtypes (``Pet: oneOf [Dog, Cat]``,
+    its branches is, or is an inline ``allOf`` around, a schema being
+    merged that extends that parent through ``allOf``: the parent lists
+    its subtypes (``Pet: oneOf [Dog, Cat]``,
     ``Dog: allOf [Pet, ...]``), and a subtype stands for itself. The
     ``oneOf``/``anyOf`` of *ctx* itself is never left out.
 
@@ -117,6 +118,19 @@ def allof_merge(
             extends(part, parent, visited) for part in parts
         )
 
+    def candidates(branch: Any) -> List[Any]:
+        """*branch* and, when it is an inline schema without a name, the
+        parts of its ``allOf``: a subtype listed with a constraint on top,
+        ``{"allOf": [$ref Dog, {"required": [...]}]}``."""
+        from .discriminator import branch_schema_name
+
+        if isinstance(branch, JsonRef) or not isinstance(branch, dict):
+            return [branch]
+        parts = branch.get("allOf")
+        if not isinstance(parts, list) or branch_schema_name(branch):
+            return [branch]
+        return [branch, *parts]
+
     def lists_a_merged_subtype(owner: Any, branches: Any) -> bool:
         if not isinstance(branches, list):
             return False
@@ -125,11 +139,14 @@ def allof_merge(
         from .discriminator import _unwrap
 
         for branch in branches:
-            subject = unwrap_ref(_unwrap(branch))
-            if subject is owner:
-                continue
-            if is_merged(branch, subject) and extends(subject, owner, set()):
-                return True
+            for candidate in candidates(branch):
+                subject = unwrap_ref(_unwrap(candidate))
+                if subject is owner:
+                    continue
+                if is_merged(candidate, subject) and extends(
+                    subject, owner, set()
+                ):
+                    return True
         return False
 
     def merge_required(dst: Dict[str, Any], incoming: Any) -> None:

@@ -185,7 +185,9 @@ def test_break_sites(name, paths):
 
 
 @pytest.mark.parametrize("name", ["Pet", "Dog"])
-def test_samples_can_be_broken(name):
+def test_breaker_smoke(name):
+    # Not a regression test: it is generating these samples that
+    # recursed, the breaker did not.
     schema = _from_oas(_doc(), name)
     sample = {"petType": "Dog", "bark": True}
     broken = [
@@ -268,3 +270,29 @@ def test_own_one_of_is_kept_when_reached_as_a_branch():
     expected = {frozenset("a"), frozenset("ab")}
     assert _key_sets(_from_oas(doc, "X")) == expected
     assert _key_sets(_from_oas(doc, "Holder")) == expected
+
+
+@pytest.mark.parametrize("as_property", [False, True])
+def test_parent_lists_its_subtypes_in_inline_wrappers(as_property):
+    def wrapped(name, flag):
+        return {"allOf": [_ref(name), {"required": [flag]}]}
+
+    doc = _doc(
+        Holder={
+            "type": "object",
+            "required": ["dog"],
+            "properties": {"dog": _ref("Dog")},
+        },
+    )
+    doc["components"]["schemas"]["Pet"]["oneOf"] = [
+        wrapped("Dog", "bark"),
+        wrapped("Cat", "meow"),
+    ]
+    gen = JSONSchemaGenerator(
+        _from_oas(doc, "Holder" if as_property else "Dog")
+    )
+    for seed in range(40):
+        random.seed(seed)
+        sample = gen.generate()
+        dog = sample["dog"] if as_property else sample
+        assert set(dog) == {"petType", "bark"}

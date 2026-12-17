@@ -34,7 +34,8 @@ The format is based on Keep a Changelog.
   `oneOf`/`anyOf` and each subtype is `allOf` the parent, raised
   `RecursionError`. A subtype now inherits the parent without the list that
   names it: `Pet` generates a `Dog` or a `Cat`, and `Dog` generates a `Dog`
-  (issue #31).
+  (issue #31). A root `Dog` that the parent lists through an alias or as a
+  file (`Dog.json`) is not recognised yet; see `docs/SCENARIOS.md`.
 - A root schema that is not an object or an array (`string`, `integer`,
   a string `enum`, ...) generates a value, where it generated `{}`. A root
   of type `["null", "object"]` now generates `None` (issue #28).

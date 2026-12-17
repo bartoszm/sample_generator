@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import string
 from datetime import timezone
 from fractions import Fraction
@@ -243,7 +244,8 @@ class DefaultValueGenerator:
         def draw(typ: str) -> Tuple[bool, Any]:
             try:
                 return True, self._type_generator({**schema, "type": typ})()
-            except ValueError:
+            except (ValueError, re.error):
+                # re.error: a pattern Python cannot compile, such as \p{L}
                 return False, None
 
         if "not" not in schema:
@@ -253,11 +255,19 @@ class DefaultValueGenerator:
                     return value
         else:
             # `not` may rule out most draws of a type and still allow some
-            types = (preferred, "string", "number", "integer", "boolean")
+            types = list(
+                dict.fromkeys(
+                    (preferred, "string", "number", "integer", "boolean")
+                )
+            )
             for _ in range(ANY_ATTEMPTS):
-                for typ in dict.fromkeys(types):
+                for typ in list(types):
                     drawn, value = draw(typ)
-                    if drawn and accepted(value):
+                    if not drawn:
+                        # it will not fit next time either, and finding
+                        # that out can be slow
+                        types.remove(typ)
+                    elif accepted(value):
                         return value
         for value in ("", 0, True, {}, [], None):
             if accepted(value):

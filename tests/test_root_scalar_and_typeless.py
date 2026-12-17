@@ -9,7 +9,7 @@ import pytest
 from faker import Faker
 from jsonschema import Draft202012Validator
 
-from json_sample_generator import JSONSchemaGenerator
+from json_sample_generator import DefaultValueGenerator, JSONSchemaGenerator
 from json_sample_generator.models import Scenario, Schema
 
 ENUM = {"type": "string", "enum": ["a", "b"]}
@@ -180,5 +180,34 @@ class TestTypeless:
     )
     def test_not_that_cannot_be_checked_is_refused(self, prop):
         gen = JSONSchemaGenerator(Schema(data=_object_with(prop)))
+        with pytest.raises(ValueError, match="cannot be checked"):
+            gen.generate()
+
+    def test_a_type_that_cannot_be_drawn_is_tried_once(self, monkeypatch):
+        calls = []
+
+        def failing(self, schema):
+            def generate():
+                calls.append(schema)
+                raise ValueError("no such string")
+
+            return generate
+
+        monkeypatch.setattr(
+            DefaultValueGenerator, "_string_generator", failing
+        )
+        with pytest.raises(ValueError, match="no value could be found"):
+            DefaultValueGenerator()({"not": {}})()
+        assert len(calls) == 1
+
+    def test_pattern_python_cannot_compile_leaves_other_types(self):
+        _assert_valid(
+            _object_with({"pattern": "\\p{L}", "not": {"type": "string"}})
+        )
+
+    def test_pattern_python_cannot_compile_is_refused(self):
+        gen = JSONSchemaGenerator(
+            Schema(data=_object_with({"pattern": "\\p{L}"}))
+        )
         with pytest.raises(ValueError, match="cannot be checked"):
             gen.generate()

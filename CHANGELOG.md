@@ -36,7 +36,7 @@ The format is based on Keep a Changelog.
 - A schema without `type`, such as `{"description": "any value"}` or `{}`,
   generates a string, or a number if it has only numeric keywords, where
   it raised `ValueError`. When that does not fit (`not`, an empty range),
-  a value of another type that the schema accepts is generated (issue
+  another value that the schema accepts is generated (issue
   #29).
 - `validate_breaks` sees a `format_violation` at `date-time`, `uri` and
   `hostname`: jsonschema checks those only with `rfc3339-validator`,

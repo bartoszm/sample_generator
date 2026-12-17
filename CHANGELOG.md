@@ -30,6 +30,11 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+- Circular polymorphism, where the parent lists its subtypes in a
+  `oneOf`/`anyOf` and each subtype is `allOf` the parent, raised
+  `RecursionError`. A subtype now inherits the parent without the list that
+  names it: `Pet` generates a `Dog` or a `Cat`, and `Dog` generates a `Dog`
+  (issue #31).
 - A root schema that is not an object or an array (`string`, `integer`,
   a string `enum`, ...) generates a value, where it generated `{}`. A root
   of type `["null", "object"]` now generates `None` (issue #28).

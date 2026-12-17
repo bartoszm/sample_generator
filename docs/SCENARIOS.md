@@ -229,6 +229,12 @@ its name (`x-schema-name`, or the base URI's fragment for the root) or the
 `anyOf` above already gave the branch wins, and the rules above for when
 the value is left as generated apply too.
 
+The parent may also list its subtypes (`Pet` has `oneOf: [$ref Dog, $ref
+Cat]` while `Dog = allOf: [$ref Pet, ...]`). `Pet` then generates a `Dog` or
+a `Cat`, and `Dog` generates a `Dog`: a `oneOf`/`anyOf` inherited through
+`allOf` is dropped when one of its branches is a schema being merged. A
+schema's own `oneOf`/`anyOf` is always kept.
+
 `Schema.from_oas` and `Schema.from_raw_data` resolve the `$ref`s before the
 generator sees them, so they put the name of every schema of
 `components/schemas`, `definitions` and `$defs` on the schema itself

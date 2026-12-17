@@ -1,6 +1,8 @@
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from jsonref import JsonRef
+
+from .utils import unwrap_ref
 
 
 def allof_merge(
@@ -16,6 +18,11 @@ def allof_merge(
     while preserving order. JsonRef instances within property values are
     preserved (no deep copying).
 
+    A ``oneOf``/``anyOf`` inherited from a parent is left out when one of
+    its branches is a schema being merged: the parent lists its subtypes
+    (``Pet: oneOf [Dog, Cat]``, ``Dog: allOf [Pet, ...]``), and a subtype
+    stands for itself. The root's own ``oneOf``/``anyOf`` is always kept.
+
     Deduplication:
     - Repeated $ref parents are merged only once (by $ref string).
     - Direct dict instances are cycle-protected by object id.
@@ -27,8 +34,16 @@ def allof_merge(
         # Nothing to merge; return as-is
         return root
 
+    # Imported here: discriminator imports variants, which imports this
+    # module.
+    from .discriminator import _unwrap, branch_schema_name
+
     seen_refs: Set[str] = set(visited or set())
     seen_ids: Set[int] = set()
+    # The schemas merged, by identity and by name. A recursive root is a
+    # copy of the schema its $refs resolve to, so it matches by name only.
+    merged_ids: Set[int] = set()
+    merged_names: Set[str] = set()
 
     def ref_key(node: Any) -> Optional[str]:
         if isinstance(node, JsonRef):
@@ -39,7 +54,12 @@ def allof_merge(
                 return None
         return None
 
-    def flatten_allof(node: Any) -> List[Dict[str, Any]]:
+    def flatten_allof(node: Any) -> List[Tuple[Any, Dict[str, Any]]]:
+        """The parts of *node* to merge, each with the schema that owns
+        it."""
+        name = branch_schema_name(node)
+        if name is not None:
+            merged_names.add(name)
         # Resolve references
         if isinstance(node, JsonRef):
             rk = ref_key(node)
@@ -57,8 +77,9 @@ def allof_merge(
         if obj_id in seen_ids:
             return []
         seen_ids.add(obj_id)
+        merged_ids.add(obj_id)
 
-        parts: List[Dict[str, Any]] = []
+        parts: List[Tuple[Any, Dict[str, Any]]] = []
 
         if "allOf" in node and isinstance(node["allOf"], list):
             for part in node["allOf"]:
@@ -67,11 +88,26 @@ def allof_merge(
             # Siblings alongside allOf should be applied after its parents
             siblings = {k: v for k, v in node.items() if k != "allOf"}
             if siblings:
-                parts.append(siblings)  # shallow dict; values are preserved
+                parts.append(
+                    (node, siblings)
+                )  # shallow dict; values are preserved
         else:
-            parts.append(node)
+            parts.append((node, node))
 
         return parts
+
+    def lists_a_merged_subtype(owner: Any, branches: Any) -> bool:
+        if not isinstance(branches, list):
+            return False
+        for branch in branches:
+            subject = unwrap_ref(_unwrap(branch))
+            if subject is owner:
+                continue
+            if id(subject) in merged_ids:
+                return True
+            if branch_schema_name(branch) in merged_names:
+                return True
+        return False
 
     def merge_required(dst: Dict[str, Any], incoming: Any) -> None:
         if incoming is None:
@@ -125,7 +161,15 @@ def allof_merge(
 
     # Merge in order
     result: Dict[str, Any] = {}
-    for part in chain:
+    for owner, part in chain:
+        if owner is not root:
+            dropped = {
+                k
+                for k in ("oneOf", "anyOf")
+                if lists_a_merged_subtype(owner, part.get(k))
+            }
+            if dropped:
+                part = {k: v for k, v in part.items() if k not in dropped}
         merge_shallow(result, part)
 
     return result

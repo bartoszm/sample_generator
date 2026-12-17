@@ -43,6 +43,18 @@ FREE_FORM_FORMATS = frozenset(
     {"email", "uri", "url", "hostname", "phone", "ipv4"}
 )
 
+# Keywords that say what a schema without ``type`` is meant to hold.
+_STRING_KEYWORDS = frozenset({"minLength", "maxLength", "pattern", "format"})
+_NUMERIC_KEYWORDS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+    }
+)
+
 _LETTERS = string.ascii_lowercase
 _ALNUM = string.ascii_lowercase + string.digits
 
@@ -181,9 +193,7 @@ class DefaultValueGenerator:
             return lambda: random.choice(schema["enum"])
 
         if "type" not in schema:
-            raise ValueError(
-                f"Schema {json.dumps(schema)} must contain a 'type' key."
-            )
+            schema = {**schema, "type": self._type_for_any(schema)}
 
         typ = to_type(schema)
         if typ == "string":
@@ -195,6 +205,26 @@ class DefaultValueGenerator:
         if typ == "boolean":
             return lambda: random.choice([True, False])
         return lambda: None
+
+    @staticmethod
+    def _type_for_any(schema: Dict[str, Any]) -> str:
+        """The type to generate for a schema without ``type``.
+
+        Such a schema accepts any value, and a keyword that constrains one
+        type says nothing about the others, so a string will do; a schema
+        with only numeric keywords gets a number. What ``not`` leaves
+        allowed cannot be read off like that, so it needs a ``type``.
+        """
+        if "not" in schema:
+            raise ValueError(
+                f"Schema {json.dumps(schema, default=str)} must contain "
+                "a 'type' key: no value can be chosen for 'not' without it."
+            )
+        if _STRING_KEYWORDS.isdisjoint(schema) and not (
+            _NUMERIC_KEYWORDS.isdisjoint(schema)
+        ):
+            return "number"
+        return "string"
 
     @staticmethod
     def _unsatisfiable(what: str, schema: Dict[str, Any]) -> ValueError:

@@ -30,6 +30,13 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+- A root schema that is not an object or an array (`string`, `integer`,
+  a string `enum`, ...) generates a value, where it generated `{}` (issue
+  #28).
+- A schema without `type`, such as `{"description": "any value"}` or `{}`,
+  generates a string, or a number if it has only numeric keywords, where
+  it raised `ValueError`. One that uses `not` still needs a `type` (issue
+  #29).
 - `validate_breaks` sees a `format_violation` at `date-time`, `uri` and
   `hostname`: jsonschema checks those only with `rfc3339-validator`,
   `rfc3986-validator` and `fqdn` installed, which are now dependencies

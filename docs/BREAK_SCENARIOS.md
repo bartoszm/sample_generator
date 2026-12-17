@@ -294,6 +294,16 @@ as one whose checker package is missing. That entry has `checked=False`
 and names the format in `unchecked_format`, since the break may well
 have worked.
 
+If the schema has `oneOf` branches that overlap and a `discriminator`
+tells them apart, pass `discriminator=True`. Otherwise a break in one
+branch can go unseen, because another branch accepts the broken sample:
+
+```python
+failures = validate_breaks(schema, broken, scenario, discriminator=True)
+```
+
+See [Validating samples](OPENAPI.md#validating-samples-oneof-and-the-discriminator).
+
 ---
 
 ## oneOf / anyOf interaction

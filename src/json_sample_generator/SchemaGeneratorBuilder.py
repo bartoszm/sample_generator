@@ -35,12 +35,15 @@ class SchemaGeneratorBuilder:
         Returns:
             A new Context object
         """
+        # Tagged with its name, which is how allof_merge recognises a
+        # recursive root among the branches its parent lists.
+        root = root_schema(schema.data, schema.base_uri)
         return Context(
             prop_path=prop_path,
-            schema_data=schema.data,
+            schema_data=root,
             schema_path=schema.base_uri,
             data=self.generated,
-            entered_schema=root_schema(schema.data, schema.base_uri),
+            entered_schema=root,
         )
 
     def with_context(self, context: Context) -> SchemaGeneratorBuilder:

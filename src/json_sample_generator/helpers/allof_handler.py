@@ -1,6 +1,8 @@
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from jsonref import JsonRef
+
+from .utils import unwrap_ref
 
 
 def allof_merge(
@@ -16,6 +18,14 @@ def allof_merge(
     while preserving order. JsonRef instances within property values are
     preserved (no deep copying).
 
+    A ``oneOf``/``anyOf`` inherited from a parent is left out when one of
+    its branches is, or is an inline ``allOf`` around, a schema being
+    merged that extends that parent through ``allOf``: the parent lists
+    its subtypes (``Pet: oneOf [Dog, Cat]``,
+    ``Dog: allOf [Pet, ...]``), and a subtype stands for itself. The
+    ``oneOf``/``anyOf`` of *ctx* itself is never left out. What an inline
+    ``allOf`` branch adds to the subtype is merged in place of the list.
+
     Deduplication:
     - Repeated $ref parents are merged only once (by $ref string).
     - Direct dict instances are cycle-protected by object id.
@@ -29,6 +39,9 @@ def allof_merge(
 
     seen_refs: Set[str] = set(visited or set())
     seen_ids: Set[int] = set()
+    # Every node flattened, as it was reached (a JsonRef keeps its name).
+    flattened: List[Any] = []
+    names: Optional[Set[Optional[str]]] = None
 
     def ref_key(node: Any) -> Optional[str]:
         if isinstance(node, JsonRef):
@@ -39,7 +52,10 @@ def allof_merge(
                 return None
         return None
 
-    def flatten_allof(node: Any) -> List[Dict[str, Any]]:
+    def flatten_allof(node: Any) -> List[Tuple[Any, Dict[str, Any]]]:
+        """The parts of *node* to merge, each with the schema that owns
+        it."""
+        flattened.append(node)
         # Resolve references
         if isinstance(node, JsonRef):
             rk = ref_key(node)
@@ -58,7 +74,7 @@ def allof_merge(
             return []
         seen_ids.add(obj_id)
 
-        parts: List[Dict[str, Any]] = []
+        parts: List[Tuple[Any, Dict[str, Any]]] = []
 
         if "allOf" in node and isinstance(node["allOf"], list):
             for part in node["allOf"]:
@@ -67,11 +83,80 @@ def allof_merge(
             # Siblings alongside allOf should be applied after its parents
             siblings = {k: v for k, v in node.items() if k != "allOf"}
             if siblings:
-                parts.append(siblings)  # shallow dict; values are preserved
+                parts.append(
+                    (node, siblings)
+                )  # shallow dict; values are preserved
         else:
-            parts.append(node)
+            parts.append((node, node))
 
         return parts
+
+    def is_merged(branch: Any, subject: Any) -> bool:
+        # By identity, or by name: a recursive root is a copy of the schema
+        # its $refs resolve to.
+        from .discriminator import branch_schema_name
+
+        nonlocal names
+        if id(subject) in seen_ids:
+            return True
+        name = branch_schema_name(branch)
+        if name is None:
+            return False
+        if names is None:
+            names = {branch_schema_name(node) for node in flattened}
+        return name in names
+
+    def extends(node: Any, parent: Any, visited: Set[int]) -> bool:
+        """True when *node* reaches *parent* through ``allOf``."""
+        node = unwrap_ref(node)
+        if node is parent:
+            return True
+        if not isinstance(node, dict) or id(node) in visited:
+            return False
+        visited.add(id(node))
+        parts = node.get("allOf")
+        return isinstance(parts, list) and any(
+            extends(part, parent, visited) for part in parts
+        )
+
+    def candidates(branch: Any) -> List[Any]:
+        """*branch* and, when it is an inline schema without a name, the
+        parts of its ``allOf``: a subtype listed with a constraint on top,
+        ``{"allOf": [$ref Dog, {"required": [...]}]}``."""
+        from .discriminator import branch_schema_name
+
+        if isinstance(branch, JsonRef) or not isinstance(branch, dict):
+            return [branch]
+        parts = branch.get("allOf")
+        if not isinstance(parts, list) or branch_schema_name(branch):
+            return [branch]
+        return [branch, *parts]
+
+    def subtype_constraints(owner: Any, branches: Any) -> Optional[List[Any]]:
+        """None unless *branches* list a subtype of *owner* that is being
+        merged. Otherwise what the branch listing it adds to the subtype:
+        nothing for the subtype itself, the rest of an inline wrapper."""
+        if not isinstance(branches, list):
+            return None
+        # Imported here: discriminator imports variants, which imports this
+        # module.
+        from .discriminator import _unwrap
+
+        for branch in branches:
+            for candidate in candidates(branch):
+                subject = unwrap_ref(_unwrap(candidate))
+                if subject is owner:
+                    continue
+                if not is_merged(candidate, subject):
+                    continue
+                if not extends(subject, owner, set()):
+                    continue
+                if candidate is branch:
+                    return []
+                rest = [p for p in branch["allOf"] if p is not candidate]
+                rest.append({k: v for k, v in branch.items() if k != "allOf"})
+                return rest
+        return None
 
     def merge_required(dst: Dict[str, Any], incoming: Any) -> None:
         if incoming is None:
@@ -125,7 +210,20 @@ def allof_merge(
 
     # Merge in order
     result: Dict[str, Any] = {}
-    for part in chain:
+    for owner, part in chain:
+        added: List[Any] = []
+        if owner is not root and ("oneOf" in part or "anyOf" in part):
+            dropped = set()
+            for kind in ("oneOf", "anyOf"):
+                constraints = subtype_constraints(owner, part.get(kind))
+                if constraints is not None:
+                    dropped.add(kind)
+                    added.extend(constraints)
+            if dropped:
+                part = {k: v for k, v in part.items() if k not in dropped}
         merge_shallow(result, part)
+        for constraint in added:
+            for _, extra in flatten_allof(constraint):
+                merge_shallow(result, extra)
 
     return result

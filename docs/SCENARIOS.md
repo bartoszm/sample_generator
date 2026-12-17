@@ -229,6 +229,21 @@ its name (`x-schema-name`, or the base URI's fragment for the root) or the
 `anyOf` above already gave the branch wins, and the rules above for when
 the value is left as generated apply too.
 
+The parent may also list its subtypes (`Pet` has `oneOf: [$ref Dog, $ref
+Cat]` while `Dog = allOf: [$ref Pet, ...]`). `Pet` then generates a `Dog` or
+a `Cat`, and `Dog` generates a `Dog`: a `oneOf`/`anyOf` inherited through
+`allOf` is dropped when one of its branches is a schema being merged and
+extends, through `allOf`, the schema that declares it. That includes a
+branch that lists the subtype with a constraint on top (`{allOf: [$ref Dog,
+{required: [bark]}]}`); the constraint still applies to `Dog`. Any other
+inherited `oneOf`/`anyOf` is kept.
+
+When the subtype is the root being generated, the parent has to list it by
+a `#/.../Dog` reference to be recognised. A parent that lists it through an
+alias (`DogAlias: {$ref: Dog}`), or a multi-file schema that lists
+`Dog.json`, is not: `Dog` is then generated merged with one of the listed
+subtypes.
+
 `Schema.from_oas` and `Schema.from_raw_data` resolve the `$ref`s before the
 generator sees them, so they put the name of every schema of
 `components/schemas`, `definitions` and `$defs` on the schema itself

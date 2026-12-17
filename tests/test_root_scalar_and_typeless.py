@@ -132,9 +132,24 @@ class TestTypeless:
         samples = _assert_valid(schema)
         assert all(isinstance(s, str) for s in samples)
 
-    def test_not_is_still_refused(self):
-        gen = JSONSchemaGenerator(
-            Schema(data=_object_with({"not": {"type": "string"}}))
-        )
-        with pytest.raises(ValueError, match="'type'"):
+    @pytest.mark.parametrize(
+        "schema",
+        [
+            {"not": {"type": "null"}},
+            {"not": {"type": "string"}},
+            {"allOf": [{"description": "x"}, {"not": {"const": "a"}}]},
+            {"minimum": 5, "maximum": 1},
+            {"minLength": 5, "maxLength": 1},
+        ],
+        ids=str,
+    )
+    def test_at_the_root_when_the_first_choice_does_not_fit(self, schema):
+        _assert_valid(schema)
+
+    def test_property_that_excludes_strings(self):
+        _assert_valid(_object_with({"not": {"type": "string"}}))
+
+    def test_a_schema_that_accepts_nothing_is_refused(self):
+        gen = JSONSchemaGenerator(Schema(data=_object_with({"not": {}})))
+        with pytest.raises(ValueError, match="no value could be found"):
             gen.generate()

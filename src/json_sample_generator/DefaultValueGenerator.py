@@ -10,8 +10,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import rstr
 from faker import Faker
+from jsonschema import Draft202012Validator
 
 from .helpers import to_type
+from .helpers.utils import format_checker
 
 try:  # Python 3.11+
     from re._constants import MAXREPEAT
@@ -193,7 +195,7 @@ class DefaultValueGenerator:
             return lambda: random.choice(schema["enum"])
 
         if "type" not in schema:
-            schema = {**schema, "type": self._type_for_any(schema)}
+            return lambda: self._any_value(schema)
 
         typ = to_type(schema)
         if typ == "string":
@@ -206,25 +208,40 @@ class DefaultValueGenerator:
             return lambda: random.choice([True, False])
         return lambda: None
 
-    @staticmethod
-    def _type_for_any(schema: Dict[str, Any]) -> str:
-        """The type to generate for a schema without ``type``.
+    def _any_value(self, schema: Dict[str, Any]) -> Any:
+        """A value for a schema without ``type``.
 
         Such a schema accepts any value, and a keyword that constrains one
-        type says nothing about the others, so a string will do; a schema
-        with only numeric keywords gets a number. What ``not`` leaves
-        allowed cannot be read off like that, so it needs a ``type``.
+        type says nothing about the others, so a string usually will do
+        and a schema with only numeric keywords gets a number. When that
+        cannot be generated (an empty range) or ``not`` rules it out, a
+        value of another type that the schema accepts is returned.
         """
-        if "not" in schema:
-            raise ValueError(
-                f"Schema {json.dumps(schema, default=str)} must contain "
-                "a 'type' key: no value can be chosen for 'not' without it."
-            )
+        preferred = "string"
         if _STRING_KEYWORDS.isdisjoint(schema) and not (
             _NUMERIC_KEYWORDS.isdisjoint(schema)
         ):
-            return "number"
-        return "string"
+            preferred = "number"
+
+        def accepted(value: Any) -> bool:
+            return Draft202012Validator(
+                schema, format_checker=format_checker()
+            ).is_valid(value)
+
+        for typ in dict.fromkeys((preferred, "string")):
+            try:
+                value = self._type_generator({**schema, "type": typ})()
+            except ValueError:
+                continue
+            if "not" not in schema or accepted(value):
+                return value
+        for value in (0, True, {}, [], None):
+            if accepted(value):
+                return value
+        raise ValueError(
+            f"Schema {json.dumps(schema, default=str)} has no 'type' key, "
+            "and no value could be found that it accepts."
+        )
 
     @staticmethod
     def _unsatisfiable(what: str, schema: Dict[str, Any]) -> ValueError:

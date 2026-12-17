@@ -13,6 +13,11 @@ The format is based on Keep a Changelog.
   JSON Schema does not define, or any other format it does not know, such
   as one whose checker package is missing) is reported as unchecked
   instead of as a break that had no effect (issue #18).
+- A `UserWarning` when the schema of the discriminator property rejects
+  the name of a branch (a `pattern`, a `format` such as `uuid`); the
+  value is left as generated, as before, but no longer silently. The
+  warning names the schema and is raised once per object, only for a
+  property that is generated (issue #26).
 
 ### Fixed
 
@@ -79,6 +84,14 @@ The format is based on Keep a Changelog.
   with at most annotations such as `description` or `nullable`, is named
   and selected like the reference, unless it is a named schema itself, in
   which case it is named after itself (issue #15).
+- A discriminator on an `allOf` parent, the OpenAPI 3.0 inheritance
+  pattern with no `oneOf` (`Dog = allOf: [$ref Pet, ...]` with the
+  discriminator on `Pet`, or on the child next to its own `allOf`), names
+  the schema being generated: its `discriminator.mapping` key, else its
+  name, also when the child has a `oneOf`/`anyOf` of inline branches of
+  its own. It was a random string (issue #26).
+- A bare-filename `discriminator.mapping` value (`Dog.yaml`, `.yml`,
+  `.json`) refers to the schema named by its stem (issue #26).
 
 ### Changed
 
@@ -92,6 +105,23 @@ The format is based on Keep a Changelog.
 - With `uniqueItems`, the discriminator values of the items, nested
   discriminated `oneOf`s included, are drawn freely once half of the
   redraws are spent.
+- An object whose schema carries a `discriminator` without `oneOf`/`anyOf`,
+  a parent generated on its own included, gets its schema name for the
+  discriminator property where it used to get a random value; a name a
+  `oneOf`/`anyOf` above gives wins (issue #26).
+- A discriminated `oneOf`/`anyOf` whose branches are inline and untitled
+  writes the union's own name (`Pet`) where it used to write a random
+  value (issue #26).
+- An outer discriminated union names a branch that is polymorphic in turn
+  whenever the inner level does not name the inner branch: an inner union
+  of inline branches, or a `oneOf` that declares the property only in its
+  branches, now gets the outer mapping key (`dg`) where it used to get a
+  random value. An inner branch the inner discriminator names, or one
+  that fixes the property itself (`const`, `enum`, `default`), still
+  decides (issue #26).
+- The title fallback of a `discriminator.mapping` value, for naming and
+  for `str` selectors, reads a bare filename by its stem (`Dog.yaml`
+  matches a branch titled `Dog`).
 
 ## [0.6.0] - 2026-10-21
 

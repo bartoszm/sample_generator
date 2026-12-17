@@ -58,7 +58,8 @@ def variant_siblings(
     branch chosen from its *kind* (``"oneOf"`` or ``"anyOf"``): everything
     but the branch list, annotations and vendor extensions. With
     *keep_discriminator* a ``discriminator`` stays, for the generator to
-    hand on to the composition of the other kind."""
+    hand on: to the composition of the other kind, or to the object behind
+    an inline branch the discriminator has no name for."""
     return {
         k: v
         for k, v in parent.items()

@@ -232,8 +232,9 @@ the value is left as generated apply too.
 The parent may also list its subtypes (`Pet` has `oneOf: [$ref Dog, $ref
 Cat]` while `Dog = allOf: [$ref Pet, ...]`). `Pet` then generates a `Dog` or
 a `Cat`, and `Dog` generates a `Dog`: a `oneOf`/`anyOf` inherited through
-`allOf` is dropped when one of its branches is a schema being merged. A
-schema's own `oneOf`/`anyOf` is always kept.
+`allOf` is dropped when one of its branches is a schema being merged and
+extends, through `allOf`, the schema that declares it. Any other inherited
+`oneOf`/`anyOf` is kept.
 
 `Schema.from_oas` and `Schema.from_raw_data` resolve the `$ref`s before the
 generator sees them, so they put the name of every schema of

@@ -19,9 +19,10 @@ def allof_merge(
     preserved (no deep copying).
 
     A ``oneOf``/``anyOf`` inherited from a parent is left out when one of
-    its branches is a schema being merged: the parent lists its subtypes
-    (``Pet: oneOf [Dog, Cat]``, ``Dog: allOf [Pet, ...]``), and a subtype
-    stands for itself. The root's own ``oneOf``/``anyOf`` is always kept.
+    its branches is a schema being merged and extends that parent through
+    ``allOf``: the parent lists its subtypes (``Pet: oneOf [Dog, Cat]``,
+    ``Dog: allOf [Pet, ...]``), and a subtype stands for itself. The
+    ``oneOf``/``anyOf`` of *ctx* itself is never left out.
 
     Deduplication:
     - Repeated $ref parents are merged only once (by $ref string).
@@ -34,16 +35,11 @@ def allof_merge(
         # Nothing to merge; return as-is
         return root
 
-    # Imported here: discriminator imports variants, which imports this
-    # module.
-    from .discriminator import _unwrap, branch_schema_name
-
     seen_refs: Set[str] = set(visited or set())
     seen_ids: Set[int] = set()
-    # The schemas merged, by identity and by name. A recursive root is a
-    # copy of the schema its $refs resolve to, so it matches by name only.
-    merged_ids: Set[int] = set()
-    merged_names: Set[str] = set()
+    # Every node flattened, as it was reached (a JsonRef keeps its name).
+    flattened: List[Any] = []
+    names: Optional[Set[Optional[str]]] = None
 
     def ref_key(node: Any) -> Optional[str]:
         if isinstance(node, JsonRef):
@@ -57,9 +53,7 @@ def allof_merge(
     def flatten_allof(node: Any) -> List[Tuple[Any, Dict[str, Any]]]:
         """The parts of *node* to merge, each with the schema that owns
         it."""
-        name = branch_schema_name(node)
-        if name is not None:
-            merged_names.add(name)
+        flattened.append(node)
         # Resolve references
         if isinstance(node, JsonRef):
             rk = ref_key(node)
@@ -77,7 +71,6 @@ def allof_merge(
         if obj_id in seen_ids:
             return []
         seen_ids.add(obj_id)
-        merged_ids.add(obj_id)
 
         parts: List[Tuple[Any, Dict[str, Any]]] = []
 
@@ -96,16 +89,46 @@ def allof_merge(
 
         return parts
 
+    def is_merged(branch: Any, subject: Any) -> bool:
+        # By identity, or by name: a recursive root is a copy of the schema
+        # its $refs resolve to.
+        from .discriminator import branch_schema_name
+
+        nonlocal names
+        if id(subject) in seen_ids:
+            return True
+        name = branch_schema_name(branch)
+        if name is None:
+            return False
+        if names is None:
+            names = {branch_schema_name(node) for node in flattened}
+        return name in names
+
+    def extends(node: Any, parent: Any, visited: Set[int]) -> bool:
+        """True when *node* reaches *parent* through ``allOf``."""
+        node = unwrap_ref(node)
+        if node is parent:
+            return True
+        if not isinstance(node, dict) or id(node) in visited:
+            return False
+        visited.add(id(node))
+        parts = node.get("allOf")
+        return isinstance(parts, list) and any(
+            extends(part, parent, visited) for part in parts
+        )
+
     def lists_a_merged_subtype(owner: Any, branches: Any) -> bool:
         if not isinstance(branches, list):
             return False
+        # Imported here: discriminator imports variants, which imports this
+        # module.
+        from .discriminator import _unwrap
+
         for branch in branches:
             subject = unwrap_ref(_unwrap(branch))
             if subject is owner:
                 continue
-            if id(subject) in merged_ids:
-                return True
-            if branch_schema_name(branch) in merged_names:
+            if is_merged(branch, subject) and extends(subject, owner, set()):
                 return True
         return False
 
@@ -162,7 +185,7 @@ def allof_merge(
     # Merge in order
     result: Dict[str, Any] = {}
     for owner, part in chain:
-        if owner is not root:
+        if owner is not root and ("oneOf" in part or "anyOf" in part):
             dropped = {
                 k
                 for k in ("oneOf", "anyOf")

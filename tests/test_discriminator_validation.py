@@ -284,3 +284,109 @@ class TestValidateBreaks:
         )
         assert result.matched
         assert [e.validator for e in result.matched_errors] == ["required"]
+
+
+DIALECT = "https://json-schema.org/draft/2020-12/schema"
+
+
+class TestDialectInSubschema:
+    """jsonschema picks the validator class again for a subschema that
+    names its dialect: the discriminator must survive that."""
+
+    good = AMBIGUOUS
+    broken = {"@type": "ThingRef"}
+
+    def test_on_a_component(self):
+        oas = _ref_or_value()
+        schemas = oas["components"]["schemas"]
+        schemas["ThingRefOrValue"]["$schema"] = DIALECT
+        schemas["Order"] = {
+            "type": "object",
+            "properties": {"thing": {"$ref": REF + "ThingRefOrValue"}},
+        }
+        validator = discriminator_validator(Schema.from_oas(oas, "Order"))
+        assert validator.is_valid({"thing": self.good})
+        assert not validator.is_valid({"thing": self.broken})
+
+    def test_on_a_root_that_refers_to_itself(self):
+        schemas = _ref_or_value()["components"]["schemas"]
+        ref = "#/$defs/"
+        validator = discriminator_validator(
+            {
+                "$schema": DIALECT,
+                "$defs": {n: schemas[n] for n in ("ThingRef", "Thing")},
+                "properties": {
+                    "thing": {
+                        "oneOf": [
+                            {"$ref": ref + "ThingRef"},
+                            {"$ref": ref + "Thing"},
+                        ],
+                        "discriminator": {"propertyName": "@type"},
+                    },
+                    "child": {"$ref": "#"},
+                },
+            }
+        )
+        assert validator.is_valid({"child": {"thing": self.good}})
+        assert not validator.is_valid({"child": {"thing": self.broken}})
+
+    def test_another_dialect_is_left_to_jsonschema(self):
+        validator = discriminator_validator({})
+        draft7 = {"$schema": "http://json-schema.org/draft-07/schema#"}
+        evolved = validator.evolve(schema=draft7)
+        assert not isinstance(evolved, DiscriminatorValidator)
+
+
+@pytest.mark.parametrize(
+    "extra, valid", [({"id": "1"}, True), ({}, False)], ids=["ok", "no-id"]
+)
+def test_inline_branch_named_by_title(extra, valid):
+    schemas = _ref_or_value()["components"]["schemas"]
+    validator = discriminator_validator(
+        {
+            "oneOf": [
+                {"title": "ThingRef", **schemas["ThingRef"]},
+                {"title": "Thing", **schemas["Thing"]},
+            ],
+            "discriminator": {
+                "propertyName": "@type",
+                "mapping": {
+                    "ThingRef": REF + "ThingRef",
+                    "Thing": REF + "Thing",
+                },
+            },
+        }
+    )
+    assert validator.is_valid({"@type": "ThingRef", **extra}) is valid
+
+
+@pytest.mark.parametrize("key", ["ref", "reference"])
+def test_several_mapping_keys_for_one_branch(key):
+    oas = _ref_or_value()
+    union = oas["components"]["schemas"]["ThingRefOrValue"]
+    union["discriminator"]["mapping"] = {
+        "ref": REF + "ThingRef",
+        "reference": REF + "ThingRef",
+    }
+    validator = discriminator_validator(_raw(oas))
+    assert validator.is_valid({"id": "1", "@type": key})
+    assert not validator.is_valid({"@type": key})
+
+
+def test_a_referenced_branch_beats_a_branch_titled_like_it():
+    oas = _oas(
+        DogV2={"type": "object", "required": ["volume"]},
+        Pet={
+            "oneOf": [
+                {"$ref": REF + "DogV2"},
+                {"title": "DogV2", "type": "object"},
+            ],
+            "discriminator": {
+                "propertyName": "kind",
+                "mapping": {"dog": REF + "DogV2"},
+            },
+        },
+    )
+    validator = discriminator_validator(_raw(oas, "Pet"))
+    assert validator.is_valid({"kind": "dog", "volume": 3})
+    assert not validator.is_valid({"kind": "dog"})

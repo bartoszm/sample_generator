@@ -296,7 +296,8 @@ have worked.
 
 If the schema has `oneOf` branches that overlap and a `discriminator`
 tells them apart, pass `discriminator=True`. Otherwise a break in one
-branch can go unseen, because another branch accepts the broken sample:
+branch can go unseen, because another branch accepts the broken sample.
+The flag applies to `oneOf` only, not to `anyOf`:
 
 ```python
 failures = validate_breaks(schema, broken, scenario, discriminator=True)

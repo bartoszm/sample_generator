@@ -229,8 +229,13 @@ It takes a `Schema` or a JSON Schema dict and returns a regular
 `jsonschema` validator (`is_valid`, `iter_errors`, `validate`). At a `oneOf`
 with a `discriminator`, nested ones included, the value of `propertyName`
 selects the branch: a key of `mapping`, or the name of the referenced
-schema. Only that branch is checked, so `{"@type": "ThingRef"}` fails for
+schema. A mapping value selects the branch that refers to its schema or,
+if none does, the branch with that schema's name as `title`. Only the
+selected branch is checked, so `{"@type": "ThingRef"}` fails for
 the missing `id`, although `Thing` would accept it.
+
+Only `oneOf` is covered. A `discriminator` next to an `anyOf` is not
+applied, so a value that any branch accepts is valid.
 
 Plain `oneOf` semantics apply when there is no discriminator, the property
 is missing or not a string, or its value names none of the branches. That

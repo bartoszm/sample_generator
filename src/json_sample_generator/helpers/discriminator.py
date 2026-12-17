@@ -168,6 +168,18 @@ def mapping_target_tail(target: Any) -> str:
     return _target_name(text) or text.rsplit("/", 1)[-1]
 
 
+def mapped_branches(target: Any, branches: List[Any]) -> List[Any]:
+    """The branches a ``discriminator.mapping`` value selects: those that
+    stand for the schema *target* names, or, when none does, those whose
+    ``title`` is the name it gives."""
+    candidates = [b for b in branches if isinstance(b, dict)]
+    referred = [b for b in candidates if refers_to(target, b)]
+    if referred:
+        return referred
+    tail = mapping_target_tail(target)
+    return [b for b in candidates if b.get("title") == tail]
+
+
 def root_schema(data: Any, base_uri: Optional[str]) -> Any:
     """The schema a generated root stands for, for naming: *data* itself,
     or, when it carries no name and the base URI's fragment names a schema

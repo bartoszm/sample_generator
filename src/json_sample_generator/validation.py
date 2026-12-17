@@ -13,11 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional
 import jsonschema
 from jsonschema.protocols import Validator
 
-from .helpers.discriminator import (
-    discriminator_name,
-    mapping_target_tail,
-    refers_to,
-)
+from .helpers.discriminator import discriminator_name, mapped_branches
 from .helpers.utils import format_checker
 from .models.models import Schema
 
@@ -42,22 +38,20 @@ def _named_branches(
     if not isinstance(value, str):
         return []
     mapping = disc.get("mapping")
-    mapped = isinstance(mapping, dict) and value in mapping
+    if isinstance(mapping, dict) and value in mapping:
+        # a mapping key means its target only, even when it is also the
+        # name of another branch's schema
+        targets = mapped_branches(mapping[value], one_of)
+        return [
+            (index, branch)
+            for index, branch in enumerate(one_of)
+            if any(branch is target for target in targets)
+        ]
     return [
         (index, branch)
         for index, branch in enumerate(one_of)
-        if discriminator_name(schema, branch, preferred=value) == (prop, value)
-        # a mapping key means its target only, even when it is also the
-        # name of another branch's schema
-        and (not mapped or _is_target(mapping[value], branch))
+        if discriminator_name(schema, branch) == (prop, value)
     ]
-
-
-def _is_target(target: Any, branch: Any) -> bool:
-    if refers_to(target, branch):
-        return True
-    title = branch.get("title") if isinstance(branch, dict) else None
-    return isinstance(title, str) and mapping_target_tail(target) == title
 
 
 def _discriminated_one_of(
@@ -96,6 +90,27 @@ DiscriminatorValidator = jsonschema.validators.extend(
         "unevaluatedProperties": _discriminated_unevaluated_properties,
     },
 )
+
+
+_stock_evolve = DiscriminatorValidator.evolve
+
+
+def _evolve(self: Any, **changes: Any) -> Any:
+    # For a subschema that names its dialect in $schema, jsonschema picks
+    # the class registered for that dialect, which for 2020-12 is the stock
+    # one. Without the keyword it keeps this class.
+    schema = changes.get("schema", self.schema)
+    stock = jsonschema.Draft202012Validator
+    if (
+        isinstance(schema, dict)
+        and "$schema" in schema
+        and jsonschema.validators.validator_for(schema, default=None) is stock
+    ):
+        changes["schema"] = {k: v for k, v in schema.items() if k != "$schema"}
+    return _stock_evolve(self, **changes)
+
+
+DiscriminatorValidator.evolve = _evolve
 
 
 def discriminator_validator(

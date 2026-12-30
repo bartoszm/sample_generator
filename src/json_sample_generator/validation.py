@@ -54,6 +54,25 @@ def _named_branches(
     ]
 
 
+def _inherited_all_of(
+    validator: Any, all_of: List[Any], instance: Any, schema: Any
+) -> Iterator[jsonschema.ValidationError]:
+    """Inherit the parent's constraints without selecting the child again."""
+    for index, parent in enumerate(all_of):
+        if isinstance(parent, dict) and isinstance(
+            parent.get("discriminator"), dict
+        ):
+            # A resolved recursive root may be a shallow copy. Its allOf
+            # list is shared with the branch, even in that case. Compare by
+            # identity, never by equality on a circular schema.
+            if any(
+                isinstance(branch, dict) and branch.get("allOf") is all_of
+                for branch in parent.get("oneOf", ())
+            ):
+                parent = {k: v for k, v in parent.items() if k != "oneOf"}
+        yield from validator.descend(instance, parent, schema_path=index)
+
+
 def _discriminated_one_of(
     validator: Any, one_of: List[Any], instance: Any, schema: Any
 ) -> Iterator[jsonschema.ValidationError]:
@@ -86,6 +105,7 @@ def _discriminated_unevaluated_properties(
 DiscriminatorValidator = jsonschema.validators.extend(
     jsonschema.Draft202012Validator,
     {
+        "allOf": _inherited_all_of,
         "oneOf": _discriminated_one_of,
         "unevaluatedProperties": _discriminated_unevaluated_properties,
     },

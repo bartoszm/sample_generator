@@ -234,6 +234,13 @@ if none does, the branch with that schema's name as `title`. Only the
 selected branch is checked, so `{"@type": "ThingRef"}` fails for
 the missing `id`, although `Thing` would accept it.
 
+For circular inheritance in a resolved schema, a `Dog` that inherits
+`Pet` through `allOf` checks the constraints of `Pet` without following
+the discriminated `Pet.oneOf` back to `Dog`. Validating a `Pet` still
+selects its subtype, including inside nested properties. Use
+`validate_breaks(..., discriminator=True)` for these schemas. The stock
+Draft 2020-12 validator can recurse indefinitely on this cycle.
+
 Only `oneOf` is covered. A `discriminator` next to an `anyOf` is not
 applied, so a value that any branch accepts is valid.
 

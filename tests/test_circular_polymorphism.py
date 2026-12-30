@@ -10,10 +10,15 @@ import pytest
 from faker import Faker
 
 from json_sample_generator import (
+    BreakKind,
+    BreakRule,
+    BreakScenario,
     JSONSchemaGenerator,
     apply_break_scenario,
     collect_break_sites,
+    discriminator_validator,
     enumerate_break_scenarios,
+    validate_breaks,
 )
 from json_sample_generator.helpers.allof_handler import allof_merge
 from json_sample_generator.models import Schema
@@ -331,3 +336,42 @@ def test_an_inline_wrapper_keeps_the_constraint_it_adds(as_property):
         sample = gen.generate()
         dog = sample["dog"] if as_property else sample
         assert dog == {"size": "S"}
+
+
+@pytest.mark.parametrize("load", [_from_oas, _from_raw_data])
+@pytest.mark.parametrize("root", ["Pet", "Dog"])
+def test_validate_circular_polymorphism(load, root):
+    schema = load(_doc(), root)
+    validator = discriminator_validator(schema)
+    assert validator.is_valid({"petType": "Dog", "bark": True})
+    errors = list(validator.iter_errors({"petType": "Dog", "bark": "no"}))
+    assert [list(e.path) for e in errors] == [["bark"]]
+    assert not validator.is_valid({"bark": True})
+    assert not validator.is_valid({"petType": "Dog", "meow": True})
+
+
+def test_validate_breaks_circular_polymorphism():
+    scenario = BreakScenario(
+        name="no-bark",
+        rules=[BreakRule(path="bark", kind=BreakKind.REMOVE_REQUIRED)],
+    )
+    failures = validate_breaks(
+        _from_oas(_doc(), "Pet"),
+        {"petType": "Dog"},
+        scenario,
+        discriminator=True,
+    )
+    assert failures[0].matched
+
+
+def test_nested_pet_still_selects_its_own_branch():
+    doc = _doc()
+    doc["components"]["schemas"]["Pet"]["properties"]["friend"] = _ref("Pet")
+    validator = discriminator_validator(_from_oas(doc, "Dog"))
+    dog = {"petType": "Dog", "bark": True}
+    assert validator.is_valid(
+        {**dog, "friend": {"petType": "Cat", "meow": True}}
+    )
+    assert not validator.is_valid(
+        {**dog, "friend": {"petType": "Cat", "bark": True}}
+    )
